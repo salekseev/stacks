@@ -75,15 +75,15 @@ services:
       # read only by the openai provider (member 1 here); the openai-responses
       # primary keeps native text.format.
       HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_JSON_MODE: "false"
-      # Member 1: Groq qwen/qwen3.8-27b (free tier) through the CLIProxyAPI
-      # stack (stacks/cliproxyapi.yaml) over shared-services. It is a separate
-      # gateway from codex-lb, so failover still has somewhere to go when
-      # codex-lb is down. Its key, HINDSIGHT_API_LLM_1_API_KEY, is in the secret
-      # file: members do not inherit the primary's key. REASONING_EFFORT=none
-      # spends no thinking tokens on bulk work. Probed 2026-11-28 on the free
-      # tier: over 7K input tokens a minute is a 413 and max_tokens over 16384
-      # a 400, so only small calls fail over here, and retain (max_tokens 64000)
-      # never does.
+      # Member 1: Groq qwen/qwen3.8-27b (Developer tier, billed per token)
+      # through the CLIProxyAPI stack (stacks/cliproxyapi.yaml) over
+      # shared-services. It is a separate gateway from codex-lb, so failover
+      # still has somewhere to go when codex-lb is down. Its key,
+      # HINDSIGHT_API_LLM_1_API_KEY, is a CPA client key in the secret file:
+      # members do not inherit the primary's key. REASONING_EFFORT=none spends
+      # no thinking tokens on bulk work. Groq's limits (checked 2026-11-28):
+      # 131K context, 500K tokens a minute, max_tokens at most 16384, so retain
+      # (max_tokens 64000) never fails over here; the other operations do.
       # See docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md
       HINDSIGHT_API_LLM_1_PROVIDER: openai
       HINDSIGHT_API_LLM_1_BASE_URL: http://cliproxyapi:8317/v1
