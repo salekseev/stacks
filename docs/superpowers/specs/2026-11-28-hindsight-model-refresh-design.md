@@ -223,7 +223,7 @@ Pending: the check of rows written after the restart (plan Task 10 Step 6). No r
 ### Still open
 
 - Revoke the free Groq key in its Groq account, if nothing else uses it.
-- Retention of `env.bak-2026-11-28`, `config.yaml.bak-2026-11-28-groq` and `pre-reembed-20261128.dump`.
-- Retain failover: possible only with `HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS` at 16384 or less, which also caps the primary. Not changed.
+- Backups `env.bak-2026-11-28`, `config.yaml.bak-2026-11-28-groq` and `pre-reembed-20261128.dump`: deleted at the user's request on 2026-11-28. The dump's rotation copies remain under `backups/`.
+- ~~Retain failover~~: resolved in PR #250. Retain has its own failover member (`HINDSIGHT_API_RETAIN_LLM_1_*`), Groq `openai/gpt-oss-120b` at `reasoning_effort: medium`. It allows 65,536 output tokens, so the 64,000 cap stays. A retain-shaped probe at `max_tokens: 64000` returned 200 through CPA. Its key, `HINDSIGHT_API_RETAIN_LLM_1_API_KEY` (the same CPA client key), is in the secret file.
 - Decision model: Cloudflare Clef (`cloudflare` provider) is limited to recall and consolidation in 1.3.0. The suggested trial is `clef-flash` for consolidation only. `hs-decide-1-flash` remains the only route to the reflect gain (§7).
 - The upstream TEI identity issue (§6), only with the user's OK.
