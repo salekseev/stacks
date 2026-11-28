@@ -92,7 +92,7 @@ Key: a dedicated CPA client key, created 2026-11-28 through CPA's management API
 
 **`tei-reranker`:** `--model-id=hindsight-ai/hs-rerank-1`, `--max-batch-tokens=8192`. Same image, cache volume, flags and `HINDSIGHT_API_RERANKER_*` env.
 
-**New `tei-embed-next`** (temporary, removed in PR 2): a copy of `tei-embed` with `container_name: hindsight-tei-embed-next`, `--model-id=hindsight-ai/hs-embed-1` and `--max-batch-tokens=8192`. It mounts the **same** cache directory as `tei-embed` (`/mnt/spool/apps/data/hindsight/tei-embed/cache`), so PR 2 starts without a download. The two processes load different models, so they never write the same cache entry. Hindsight does not use it yet.
+**New `tei-embed-next`** (temporary, removed in PR 2): a copy of `tei-embed` with `container_name: hindsight-tei-embed-next`, `--model-id=hindsight-ai/hs-embed-1` and `--max-batch-tokens=8192`, pinned with `--revision=241c31fa81801ed1fedc5370a008b89d8ccba025` (the snapshot pre-downloaded on 2026-11-28). With every TEI model named `tei::384`, new upstream weights would otherwise silently stop matching the stored vectors. `tei-embed-next` and `tei-reranker` get `start_period: 300s`: now that `hindsight` depends on their health, a slow model download must not turn them unhealthy. It mounts the **same** cache directory as `tei-embed` (`/mnt/spool/apps/data/hindsight/tei-embed/cache`), so PR 2 starts without a download. The two processes load different models, so they never write the same cache entry. Hindsight does not use it yet.
 
 **`hindsight` environment, member 1:**
 
@@ -113,7 +113,7 @@ HINDSIGHT_API_LLM_1_EXTRA_BODY: '{"reasoning_format":"hidden"}'
 
 ### 3.2 PR 2 (Deploy 2, after the re-embed)
 
-- `tei-embed`: `--model-id=hindsight-ai/hs-embed-1`, `--max-batch-tokens=8192`. Same container name, so `HINDSIGHT_API_EMBEDDINGS_TEI_URL` (`http://hindsight-tei-embed:80`) does not change.
+- `tei-embed`: `--model-id=hindsight-ai/hs-embed-1`, `--revision=241c31fa81801ed1fedc5370a008b89d8ccba025`, `--max-batch-tokens=8192`, `start_period: 300s`. Same container name, so `HINDSIGHT_API_EMBEDDINGS_TEI_URL` (`http://hindsight-tei-embed:80`) does not change.
 - Remove `tei-embed-next`.
 - Update the embeddings comment (`BAAI/bge-small-en-v1.5, 384d`). Note the identity caveat (§6) there, so a future model change repeats the stop-then-re-embed procedure.
 

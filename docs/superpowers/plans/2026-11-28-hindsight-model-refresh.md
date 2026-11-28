@@ -122,6 +122,7 @@ check "embeddings URL unchanged"             "$env.HINDSIGHT_API_EMBEDDINGS_TEI_
 check "tei-embed cache unchanged"            ".services[\"tei-embed\"].volumes[0].source == \"/mnt/spool/apps/data/hindsight/tei-embed/cache\""
 check "tei-embed max-batch-tokens 8192 (pr2) / 4096 (pr1)" \
   "$(arg tei-embed --max-batch-tokens=$([ "$phase" = pr2 ] && echo 8192 || echo 4096))"
+check "tei-reranker start_period 300s"       ".services[\"tei-reranker\"].healthcheck.start_period == \"5m0s\""
 if [ "$phase" = pr1 ]; then
   check "tei-embed still on bge-small"       "$(arg tei-embed --model-id=BAAI/bge-small-en-v1.5)"
   check "tei-embed-next container name"      ".services[\"tei-embed-next\"].container_name == \"hindsight-tei-embed-next\""
@@ -130,8 +131,12 @@ if [ "$phase" = pr1 ]; then
   check "tei-embed-next shares tei-embed's cache" \
     ".services[\"tei-embed-next\"].volumes[0].source == \"/mnt/spool/apps/data/hindsight/tei-embed/cache\""
   check "tei-embed-next has a GPU"           ".services[\"tei-embed-next\"].deploy.resources.reservations.devices[0].driver == \"nvidia\""
+  check "tei-embed-next pinned to 241c31f"     "$(arg tei-embed-next --revision=241c31fa81801ed1fedc5370a008b89d8ccba025)"
+  check "tei-embed-next start_period 300s"   ".services[\"tei-embed-next\"].healthcheck.start_period == \"5m0s\""
 else
   check "tei-embed runs hs-embed-1"          "$(arg tei-embed --model-id=hindsight-ai/hs-embed-1)"
+  check "tei-embed pinned to 241c31f"          "$(arg tei-embed --revision=241c31fa81801ed1fedc5370a008b89d8ccba025)"
+  check "tei-embed start_period 300s"        ".services[\"tei-embed\"].healthcheck.start_period == \"5m0s\""
   check "tei-embed-next removed"             ".services | has(\"tei-embed-next\") | not"
 fi
 if grep -nE '192\.168\.1\.147|gemma|vLLM' stacks/hindsight.yaml; then echo "FAIL  stale leto/vLLM/gemma references (above)"; fail=1
@@ -848,6 +853,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
 ```
 
+- [x] **Step 12: Review follow-ups (2026-11-28)**
+
+The quality review of the Task 4 commit led to a second commit on the same branch:
+- `tei-embed-next` gets `--revision=241c31fa81801ed1fedc5370a008b89d8ccba025` (the snapshot in its cache), with a comment on why.
+- `tei-embed-next` and `tei-reranker` move to `start_period: 300s`, with a sentence in the `depends_on` comment.
+- `stacks/cliproxyapi.yaml`'s header names hindsight as its first consumer.
+
+`tei-embed` changes in PR 2 (Task 8), so PR 1 does not restart the bge TEI. The assertion script above checks the new values.
+
 ---
 
 ## Task 5: Push and open PR 1
@@ -987,7 +1001,7 @@ Expected: `1` (PR 1 is in `master`).
 ```bash
 "$SCRATCH/assert-hindsight.sh" pr2 <X>
 ```
-Expected: exit 1, with exactly three `FAIL` lines: `tei-embed max-batch-tokens`, `tei-embed runs hs-embed-1` and `tei-embed-next removed`.
+Expected: exit 1, with exactly five `FAIL` lines: `tei-embed max-batch-tokens`, `tei-embed runs hs-embed-1`, `tei-embed pinned`, `tei-embed start_period 300s` and `tei-embed-next removed`.
 
 - [ ] **Step 3: Embeddings comment**
 
@@ -997,10 +1011,12 @@ Replace:
 ```
 with:
 ```yaml
-      # API: embeddings via local TEI (hindsight-ai/hs-embed-1, 384d).
-      # Changing the model means re-embedding every stored vector with hindsight
-      # stopped: Hindsight 1.3.0 names every TEI model tei::384, so the write
-      # guard of `hindsight-admin reembed` cannot tell two of them apart.
+      # API: embeddings via local TEI (hindsight-ai/hs-embed-1, 384d, pinned
+      # to a revision in tei-embed's command).
+      # Changing the model or its revision means re-embedding every stored
+      # vector with hindsight stopped: Hindsight 1.3.0 names every TEI model
+      # tei::384, so the write guard of `hindsight-admin reembed` cannot tell two
+      # of them apart.
       # Procedure: docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md §4
 ```
 
@@ -1016,9 +1032,19 @@ Replace:
 with:
 ```yaml
       - "--model-id=hindsight-ai/hs-embed-1"
+      - "--revision=241c31fa81801ed1fedc5370a008b89d8ccba025"
       - "--port=80"
       - "--max-concurrent-requests=256"
       - "--max-batch-tokens=8192"
+```
+
+Then, in `tei-embed`'s healthcheck (the only `start_period: 60s` left in the file), replace:
+```yaml
+      start_period: 60s
+```
+with:
+```yaml
+      start_period: 300s
 ```
 
 - [ ] **Step 5: Remove `tei-embed-next`**
