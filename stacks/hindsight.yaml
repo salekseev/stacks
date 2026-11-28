@@ -55,8 +55,9 @@ services:
       # The codex-lb key is `opportunistic` traffic: it only spends expendable
       # account capacity and is refused when the pool must keep reserve, which
       # falls through to member 1 below.
-      # HINDSIGHT_API_LLM_API_KEY = this stack's codex-lb key and
-      # HINDSIGHT_API_LLM_1_API_KEY = its CLIProxyAPI client key. Both live in
+      # HINDSIGHT_API_LLM_API_KEY = this stack's codex-lb key;
+      # HINDSIGHT_API_LLM_1_API_KEY and HINDSIGHT_API_RETAIN_LLM_1_API_KEY = its
+      # CLIProxyAPI client key (the same value). They live in
       # /run/secrets/hindsight_env, the only LLM vars allowed there. Routing and
       # tuning stay here as the single source of truth.
       # openai-responses (/v1/responses), not openai (chat/completions): it is
@@ -83,12 +84,23 @@ services:
       # members do not inherit the primary's key. REASONING_EFFORT=none spends
       # no thinking tokens on bulk work. Groq's limits (checked 2026-11-28):
       # 131K context, 500K tokens a minute, max_tokens at most 16384, so retain
-      # (max_tokens 64000) never fails over here; the other operations do.
+      # (max_tokens 64000) gets its own member below.
       # See docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md
       HINDSIGHT_API_LLM_1_PROVIDER: openai
       HINDSIGHT_API_LLM_1_BASE_URL: http://cliproxyapi:8317/v1
       HINDSIGHT_API_LLM_1_MODEL: qwen/qwen3.8-27b
       HINDSIGHT_API_LLM_1_REASONING_EFFORT: none
+      # Retain's own failover chain (HINDSIGHT_API_RETAIN_LLM_{n}_*, global
+      # strategy): Groq openai/gpt-oss-120b through the same CPA route. Retain
+      # sends max_tokens 64000 (HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS
+      # default), which qwen3.8-27b refuses with a 400 and gpt-oss allows
+      # (65536); probed 2026-11-28. Every other operation keeps member 1.
+      # REASONING_EFFORT=medium matches the primary's retain effort; gpt-oss
+      # reasons, and the 64000 budget covers that.
+      HINDSIGHT_API_RETAIN_LLM_1_PROVIDER: openai
+      HINDSIGHT_API_RETAIN_LLM_1_BASE_URL: http://cliproxyapi:8317/v1
+      HINDSIGHT_API_RETAIN_LLM_1_MODEL: openai/gpt-oss-120b
+      HINDSIGHT_API_RETAIN_LLM_1_REASONING_EFFORT: medium
       HINDSIGHT_API_LLM_STRATEGY: '{"mode": "failover"}'
       # Failover advances only after a member exhausts its own retries; the
       # default of 3 would burn three luna attempts per call under a 429.
