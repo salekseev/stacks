@@ -254,10 +254,9 @@ Create `.github/workflows/vendor.yml`:
 # published image (a patch was added); a run started by hand always builds. There is no push trigger: this workflow's
 # own force-push would start it again and publish a new digest each time.
 #
-# The image is pushed only after it passed its checks and the branch token was granted, so a failed run publishes
-# nothing. A patch that no longer applies opens an issue here; stacks keeps running the current image.
-# Upstream's own workflows stay disabled in this fork: every publishing run disables any new one a rebase brings, and
-# re-enables this one, so GitHub's 60-day inactivity rule does not stop the schedule.
+# The image is pushed only after it passed its checks and the branch token was granted, so a run that fails before
+# the push publishes nothing. A patch that no longer applies opens an issue here; stacks keeps running the current
+# image. Upstream's own workflows stay disabled in this fork: every publishing run disables any new one a rebase brings.
 #
 # Design: salekseev/stacks, docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md
 name: vendor
@@ -301,7 +300,7 @@ jobs:
     timeout-minutes: 120
     env:
       REF: ${{ inputs.ref || 'vendor' }}
-      PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && inputs.ref == 'vendor') }}
+      PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && (inputs.ref || 'vendor') == 'vendor') }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -425,13 +424,12 @@ jobs:
           OLD: ${{ steps.tags.outputs.head }}
         run: git push --force-with-lease="refs/heads/$REF:$OLD" "https://x-access-token:${TOKEN}@github.com/${GH_REPO}.git" "$REF:refs/heads/$REF"
 
-      - name: Keep upstream's workflows off, and this one on
+      - name: Keep upstream's workflows off
         if: env.PUBLISH == 'true'
         run: |
           gh workflow list --all --json path,state \
             --jq '.[] | select(.state == "active" and .path != ".github/workflows/vendor.yml") | .path' \
             | while read -r path; do gh workflow disable "$(basename "$path")"; done
-          gh workflow enable vendor.yml
 
       - name: Close the issue
         if: steps.plan.outputs.build == 'true' && env.PUBLISH == 'true'
@@ -501,8 +499,8 @@ Daily and on demand: rebase onto the newest release, test duowave-ears,
 build Dockerfile.prod with upstream's packages catalog and check it, then
 take an octo-sts token, publish ghcr.io/salekseev/duowave-gateway:<version>-vendor
 and force-push vendor. Every publishing run keeps upstream's workflows
-disabled and this one enabled. A patch that no longer applies opens an
-issue and publishes nothing.
+disabled. A patch that no longer applies opens an issue and publishes
+nothing.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF

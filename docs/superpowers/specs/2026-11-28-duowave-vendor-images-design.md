@@ -75,11 +75,12 @@ Steps:
    `git push --force-with-lease=<ref>:<old sha> origin <ref>`, then close the issue if one is open. A run that fails
    before the image push publishes nothing, so the next one does not republish a new digest every day. The branch
    therefore matches the published image.
-8. **Disable every workflow except `vendor.yml`, and enable `vendor.yml`**, with `gh workflow` and the built-in token's
+8. **Disable every workflow except `vendor.yml`**, with `gh workflow disable` and the built-in token's
    `actions: write`, on every publishing run, whether it built or not. A rebase can bring new upstream workflow files.
    GitHub enables them by default and registers them only after they reach the default branch, sometimes a minute
-   late, so the next day's run catches one this run missed. Re-enabling `vendor.yml` resets GitHub's 60-day inactivity
-   timer, which would otherwise stop the schedule of a fork whose upstream goes quiet.
+   late, so the next day's run catches one this run missed. The workflow does not re-enable itself: that is not known
+   to reset GitHub's 60-day inactivity timer, and a re-enabled schedule sends its failure emails to whoever re-enabled
+   it, here the bot.
 
 ### 2.3 Upstream's workflows in the fork
 
@@ -241,7 +242,8 @@ Rollback:
 | Upstream changes `Dockerfile.prod` or the build | The run fails and nothing is published; the failed run is the signal |
 | Upstream rewrites history (no ancestor tag) | Step 1 fails and opens the issue |
 | A new upstream workflow runs in the fork | Step 8 disables it, on every daily run |
-| GitHub keeps a fork's schedules off, or stops them after 60 days without activity | Step 8 re-enables `vendor.yml` daily; the plan checks that the first scheduled run happened, and toggles the workflow off and on if not |
+| GitHub keeps a fork's schedules off | The plan checks that the first scheduled run happened, and toggles the workflow off and on by hand if not |
+| GitHub stops the schedule after 60 days without activity | Accepted: upstream tagged 35 releases from 2026-11-09 to 2026-11-27, and each refresh push is activity. GitHub emails before it disables; re-enable by hand |
 | The rebuilt image differs on every build | Only a new release or a new patch triggers a build (§2.2, step 2) |
 | VRAM contention on the 4 GiB A400 | Accepted (§5); measured after the switch; CPU rollback is one image line |
 | 0.20.0 migrations are one-way | Pre-migration copy in `backups/`; the restore is in the plan |
