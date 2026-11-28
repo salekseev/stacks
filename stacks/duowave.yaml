@@ -17,36 +17,56 @@
 # audio so Yandex hears the name. A fresh install would start in relay; this
 # file sets gateway mode so the routes above apply.
 #
-# The published gateway image has no local recognizer. Hearing is DuoWave's
-# GigaAM image, pulled from ghcr. This file has no build: key. Portainer Git
-# deploy builds whenever build: is present, and that build cannot write
-# inside the Portainer container. The recognizer is not published on the host.
-# Weights stay in the cache. A new cache still has to fetch GigaAM v3
-# (~450 MB); that CDN certificate is expired, so a wiped cache will not
-# download until the certificate is renewed.
+# The gateway is our build of DuoWave, not upstream's image. salekseev/duowave's
+# default branch `vendor` is the newest upstream release plus our fixes; its
+# `vendor` workflow rebases them onto each release, tests them, and publishes
+# ghcr.io/salekseev/duowave-gateway:<version>-vendor. Today's fix is
+# answer_without_approval (duowaveai/duowave#3): the station asks Yandex to
+# wait for its approval, and without the fix every request the gateway relays
+# to Yandex goes unanswered ("Яндекс не ответил"). Renovate moves the gateway
+# and asr-cuda together in one reviewed PR; the ci job `duowave` fails while
+# their versions differ.
+# Design: docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md
+#
+# The gateway image has no recognizer of its own. Hearing is upstream's GigaAM
+# image, its CUDA build, on silverstone's RTX A400 (4 GiB, shared with Frigate,
+# Hindsight and Plex). GIGAAM_MODEL is pinned: a new container does not
+# remember a model chosen before, and a pinned model that fails to load stops
+# the server instead of falling back. The weights stay in the cache: v4_rnnt
+# (~490 MB, fetched at the first start) and the earlier v3_e2e_rnnt, kept for
+# going back. Back to the CPU: image ghcr.io/duowaveai/duowave/asr:<version>,
+# GIGAAM_DEVICE cpu, no deploy block. The recognizer is not published on the
+# host. This file has no build: key: Portainer Git deploy builds whenever
+# build: is present, and that build cannot write inside the Portainer
+# container.
 #
 # LLM_API_KEY is taken at start from OPENAI_API_KEY in the existing host file,
 # mounted by the daemon. Portainer does not open that file. The data directory
 # must exist and be writable by uid 1000 before the first start:
 #   install -d -o 1000 -g 1000 /mnt/spool/apps/data/duowave
-#
-# Images: ghcr.io/duowaveai/duowave/gateway:0.19.2
-#         ghcr.io/duowaveai/duowave/asr:0.19.2
 
 services:
   asr:
-    image: ghcr.io/duowaveai/duowave/asr:0.20.0@sha256:a3bab52e9893d1a39118b780e1ee68caec2a3541e839384bb95bb7512d0856bb
+    image: ghcr.io/duowaveai/duowave/asr-cuda:0.20.0@sha256:96641cf2e15482c8994b7e77c29239234d18807e66156b3387692ade07567228
     container_name: duowave-asr
     restart: unless-stopped
     environment:
-      GIGAAM_DEVICE: cpu
+      GIGAAM_DEVICE: cuda
+      GIGAAM_MODEL: v4_rnnt
     networks:
       - hear
     volumes:
       - /mnt/spool/apps/data/duowave/asr-cache:/cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
   gateway:
-    image: ghcr.io/duowaveai/duowave/gateway:0.19.2@sha256:c1d4ef389eff3fb2d6769cb208dc9246443df2c8c2f4dca9295e3e22eeb34834
+    image: ghcr.io/salekseev/duowave-gateway:0.20.0-vendor@sha256:a11f8f8d73144fd704f07d3ffd5eddbb839811ba7414c4b3e9d4f6fbc8f196a4
     container_name: duowave-gateway
     restart: unless-stopped
     # shared-services is how this service reaches codex-lb. The default
