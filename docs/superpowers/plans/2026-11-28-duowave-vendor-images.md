@@ -254,8 +254,10 @@ Create `.github/workflows/vendor.yml`:
 # published image (a patch was added); a run started by hand always builds. There is no push trigger: this workflow's
 # own force-push would start it again and publish a new digest each time.
 #
-# A patch that no longer applies opens an issue here and publishes nothing; stacks keeps running the current image.
-# Upstream's own workflows stay disabled in this fork; this one disables any new one a rebase brings.
+# The image is pushed only after it passed its checks and the branch token was granted, so a failed run publishes
+# nothing. A patch that no longer applies opens an issue here; stacks keeps running the current image.
+# Upstream's own workflows stay disabled in this fork: every publishing run disables any new one a rebase brings, and
+# re-enables this one, so GitHub's 60-day inactivity rule does not stop the schedule.
 #
 # Design: salekseev/stacks, docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md
 name: vendor
@@ -266,7 +268,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: The branch to refresh
+        description: The branch to refresh (only `vendor` publishes)
         default: vendor
       publish:
         description: Push the image and the branch
@@ -284,6 +286,11 @@ permissions:
   actions: write
   id-token: write
 
+# bash -eo pipefail: a failing command piped into tee fails its step.
+defaults:
+  run:
+    shell: bash
+
 env:
   IMAGE: ghcr.io/salekseev/duowave-gateway
   UPSTREAM: https://github.com/duowaveai/duowave.git
@@ -294,7 +301,7 @@ jobs:
     timeout-minutes: 120
     env:
       REF: ${{ inputs.ref || 'vendor' }}
-      PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+      PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && inputs.ref == 'vendor') }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -307,11 +314,19 @@ jobs:
       - name: Test the planner
         run: bash .github/vendor/plan_test.sh
 
+      - name: Fetch upstream's releases
+        run: git fetch --quiet --force --tags "$UPSTREAM"
+
       - name: Upstream releases
         id: tags
-        run: |
-          git fetch --quiet --force --tags "$UPSTREAM"
-          .github/vendor/plan.sh tags "$REF" | tee -a "$GITHUB_OUTPUT"
+        run: .github/vendor/plan.sh tags "$REF" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Anything to do?
         id: plan
@@ -359,14 +374,9 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.plan.outputs.build == 'true'
 
-      - name: Login to GHCR
-        if: steps.plan.outputs.build == 'true' && env.PUBLISH == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
+      # Built into the local daemon only; it is pushed further down, once the checks and the branch token are through.
+      # DUOWAVE_PACKAGES_FEED is the catalog upstream's release builds in. The update feed stays empty: Renovate brings
+      # new versions to stacks.
       - name: Build the gateway
         if: steps.plan.outputs.build == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -376,15 +386,17 @@ jobs:
           target: production
           platforms: linux/amd64
           provenance: false
-          load: ${{ env.PUBLISH != 'true' }}
-          push: ${{ env.PUBLISH == 'true' }}
+          load: true
+          push: false
+          build-args: |
+            DUOWAVE_PACKAGES_FEED=https://packages.duowave.app/catalog.json
           tags: ${{ env.IMAGE }}:${{ steps.tags.outputs.version }}-vendor
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ steps.head.outputs.sha }}
             org.opencontainers.image.version=${{ steps.tags.outputs.version }}-vendor
           cache-from: type=gha,scope=gateway
-          cache-to: type=gha,scope=gateway,mode=max
+          cache-to: type=gha,scope=gateway,mode=max,ignore-error=true
 
       - name: The image is the version it says
         if: steps.plan.outputs.build == 'true'
@@ -400,6 +412,12 @@ jobs:
           scope: ${{ github.repository }}
           identity: vendor
 
+      - name: Publish the image
+        if: steps.plan.outputs.build == 'true' && env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: docker push "$IMAGE:$VERSION-vendor"
+
       - name: Push the branch
         if: steps.plan.outputs.build == 'true' && env.PUBLISH == 'true'
         env:
@@ -407,12 +425,13 @@ jobs:
           OLD: ${{ steps.tags.outputs.head }}
         run: git push --force-with-lease="refs/heads/$REF:$OLD" "https://x-access-token:${TOKEN}@github.com/${GH_REPO}.git" "$REF:refs/heads/$REF"
 
-      - name: Keep upstream's workflows off
-        if: steps.plan.outputs.build == 'true' && env.PUBLISH == 'true'
+      - name: Keep upstream's workflows off, and this one on
+        if: env.PUBLISH == 'true'
         run: |
           gh workflow list --all --json path,state \
             --jq '.[] | select(.state == "active" and .path != ".github/workflows/vendor.yml") | .path' \
             | while read -r path; do gh workflow disable "$(basename "$path")"; done
+          gh workflow enable vendor.yml
 
       - name: Close the issue
         if: steps.plan.outputs.build == 'true' && env.PUBLISH == 'true'
@@ -455,8 +474,10 @@ Create `.github/chainguard/vendor.sts.yaml`:
 ```yaml
 # octo-sts: a short-lived token for .github/workflows/vendor.yml to force-push the rebased `vendor`. The built-in
 # GITHUB_TOKEN cannot push changes to workflow files. Only runs on `vendor` (the default branch) qualify.
+# This repository was created after GitHub's July 2026 change, so its OIDC subject is the immutable form
+# repo:OWNER@OWNER_ID/REPO@REPO_ID (GET /repos/salekseev/duowave/actions/oidc/customization/sub).
 issuer: https://token.actions.githubusercontent.com
-subject: repo:salekseev/duowave:ref:refs/heads/vendor
+subject: repo:salekseev@100800/duowave@1473396004:ref:refs/heads/vendor
 
 permissions:
   contents: write
@@ -477,9 +498,11 @@ git commit -F - <<'EOF'
 Refresh vendor onto each upstream release and publish the gateway.
 
 Daily and on demand: rebase onto the newest release, test duowave-ears,
-build Dockerfile.prod and publish ghcr.io/salekseev/duowave-gateway:<version>-vendor,
-then force-push vendor with an octo-sts token and keep upstream's workflows
-disabled. A patch that no longer applies opens an issue and publishes nothing.
+build Dockerfile.prod with upstream's packages catalog and check it, then
+take an octo-sts token, publish ghcr.io/salekseev/duowave-gateway:<version>-vendor
+and force-push vendor. Every publishing run keeps upstream's workflows
+disabled and this one enabled. A patch that no longer applies opens an
+issue and publishes nothing.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
@@ -592,8 +615,10 @@ docker buildx imagetools inspect ghcr.io/salekseev/duowave-gateway:0.20.0-vendor
   | jq -r '.config.Labels["org.opencontainers.image.revision"]'
 git rev-parse origin/vendor
 docker run --rm --entrypoint duowave ghcr.io/salekseev/duowave-gateway:0.20.0-vendor --version
+docker run --rm --entrypoint sh ghcr.io/salekseev/duowave-gateway:0.20.0-vendor -c 'grep -c packages.duowave.app/catalog.json "$(command -v duowave)"'
 ```
-Expected: `anonymous tags/list: 200`, two identical SHAs, and `duowave 0.20.0`.
+Expected: `anonymous tags/list: 200`, two identical SHAs, `duowave 0.20.0`, and `1` (the package catalog is built
+in; the hand-built test gateway of 2026-11-28 had `0`).
 
 - [ ] **Step 7: Only `vendor.yml` is enabled**
 
@@ -1142,6 +1167,14 @@ Run: `gh run list -R salekseev/duowave --workflow vendor.yml --event schedule --
 Then run `gh run view <id> -R salekseev/duowave --log | grep -E "reason=|build="`.
 Expected: `success`, `build=false` and `reason=0.20.0-vendor is up to date with <sha>`. If upstream released in the
 meantime, the run builds instead; record that.
+
+If no scheduled run is listed a day after Task 5, GitHub has kept the fork's schedule off. Turn it off and on, then
+check again the next day:
+```bash
+gh workflow disable vendor.yml -R salekseev/duowave && gh workflow enable vendor.yml -R salekseev/duowave
+gh workflow list -R salekseev/duowave --all --json name,state --jq '.[] | select(.name == "vendor") | .state'
+```
+Expected: `active`. Record in the as-built section whether this was needed.
 
 ### Task 17: Record the result
 

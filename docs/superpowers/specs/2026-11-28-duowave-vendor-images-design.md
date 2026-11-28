@@ -44,9 +44,10 @@ Decisions taken while brainstorming:
 ### 2.2 `.github/workflows/vendor.yml`
 
 Triggers: `schedule` (daily, 05:41 UTC) and `workflow_dispatch` with two inputs, `ref` (the branch to refresh, default
-`vendor`) and `publish` (boolean, default `true`). There is deliberately **no `push` trigger**: the workflow's own
-force-push would start it again and publish a new digest each time (the build is not reproducible).
-`concurrency: vendor` keeps runs from overlapping.
+`vendor`) and `publish` (boolean, default `true`). Only a run on `vendor` publishes: a run by hand on another branch
+builds and checks, nothing more. There is deliberately **no `push` trigger**: the workflow's own force-push would start
+it again and publish a new digest each time (the build is not reproducible). `concurrency: vendor` keeps runs from
+overlapping. Steps run under `bash -eo pipefail`, so a failing command piped into `tee` fails its step.
 
 Steps:
 
@@ -65,16 +66,20 @@ Steps:
    running the current image.
 5. **Test:** `cargo test -p duowave-ears --features yandex-station` (the crate our patches touch). The image build in the
    next step compiles everything else.
-6. **Build and push** with upstream's `Dockerfile.prod`, target `production`, platform `linux/amd64`, to
-   `ghcr.io/salekseev/duowave-gateway:<latest version>-vendor`. Labels: `org.opencontainers.image.revision` = the rebased
-   HEAD, `org.opencontainers.image.version` = the tag, `org.opencontainers.image.source` =
-   `https://github.com/salekseev/duowave`. Build cache: `type=gha`. With `publish: false` the run builds but does not
-   push.
-7. **Only after a successful push:** `git push --force-with-lease=<ref>:<old sha> origin <ref>` with the octo-sts token
-   (§2.4), then close the issue if one is open. The branch therefore always matches the published image.
-8. **Disable every workflow except `vendor.yml`**, with `gh workflow disable` and the built-in token's
-   `actions: write`. A rebase can bring new upstream workflow files. GitHub enables them by default, and it registers
-   them only once they are on the default branch, so this runs after the push.
+6. **Build and check** with upstream's `Dockerfile.prod`, target `production`, platform `linux/amd64`, as
+   `ghcr.io/salekseev/duowave-gateway:<latest version>-vendor`, into the runner's daemon only (§3 has the build args).
+   Labels: `org.opencontainers.image.revision` = the rebased HEAD, `org.opencontainers.image.version` = the tag,
+   `org.opencontainers.image.source` = `https://github.com/salekseev/duowave`. Build cache: `type=gha`, whose export
+   failing does not fail the build. The image's `duowave --version` must print the release.
+7. **Publish, only after the checks:** mint the octo-sts token (§2.4), then push the image, then
+   `git push --force-with-lease=<ref>:<old sha> origin <ref>`, then close the issue if one is open. A run that fails
+   before the image push publishes nothing, so the next one does not republish a new digest every day. The branch
+   therefore matches the published image.
+8. **Disable every workflow except `vendor.yml`, and enable `vendor.yml`**, with `gh workflow` and the built-in token's
+   `actions: write`, on every publishing run, whether it built or not. A rebase can bring new upstream workflow files.
+   GitHub enables them by default and registers them only after they reach the default branch, sometimes a minute
+   late, so the next day's run catches one this run missed. Re-enabling `vendor.yml` resets GitHub's 60-day inactivity
+   timer, which would otherwise stop the schedule of a fork whose upstream goes quiet.
 
 ### 2.3 Upstream's workflows in the fork
 
@@ -90,8 +95,12 @@ built-in `GITHUB_TOKEN` cannot have it. As in stacks (`.github/chainguard/renova
 short-lived token, so no secret is stored:
 
 - trust policy `.github/chainguard/vendor.sts.yaml` on `vendor`: issuer `https://token.actions.githubusercontent.com`,
-  subject `repo:salekseev/duowave:ref:refs/heads/vendor`, permissions `contents: write`, `workflows: write`;
-- the octo-sts app must be installed on `salekseev/duowave` *(verify)*.
+  subject `repo:salekseev@100800/duowave@1473396004:ref:refs/heads/vendor`, permissions `contents: write`,
+  `workflows: write`. The fork was created after GitHub's July 2026 change, so its OIDC subject names the owner and
+  repository by name *and* ID (`GET /repos/salekseev/duowave/actions/oidc/customization/sub` returns
+  `use_immutable_subject: true`); stacks is older and keeps the name-only form. octo-sts matches the subject exactly
+  and reads the policy from the default branch;
+- the octo-sts app is installed for all of `salekseev`'s repositories.
 
 The built-in token covers everything else: `packages: write` (push), `issues: write`, `actions: write` (step 8).
 
@@ -104,6 +113,12 @@ The built-in token covers everything else: `packages: write` (push), `issues: wr
   (a patch added) moves the tag to a new digest. Stacks pins the digest, so what runs is exact, and a rollback is the
   previous digest in git.
 - The version is the upstream one without the `v` (`0.20.0`), matching upstream's own image tags.
+- **Built from source, not from upstream's release binaries.** Upstream's `release.yml` builds its gateway image with
+  `GATEWAY=prebuilt` from release binaries that carry the package catalog, the update feed, a signed station build and
+  a demo feed. Ours passes the catalog as a build arg, `DUOWAVE_PACKAGES_FEED=https://packages.duowave.app/catalog.json`,
+  so the panel lists the same packages. The update feed stays empty: Renovate, not the panel, brings new versions. The
+  signed station build and the demo feed need upstream's signing key and secrets, and gateway mode does not use them:
+  the hand-built test gateway of 2026-11-28 came from the same `Dockerfile.prod` and served the station.
 
 ## 4. Stacks
 
@@ -225,7 +240,8 @@ Rollback:
 | A rebase applies cleanly but a patch no longer fits a refactored upstream | Step 5 tests catch what they cover; the stacks PR, deployed and tried by voice, is the gate |
 | Upstream changes `Dockerfile.prod` or the build | The run fails and nothing is published; the failed run is the signal |
 | Upstream rewrites history (no ancestor tag) | Step 1 fails and opens the issue |
-| A new upstream workflow runs in the fork | Step 8 disables it after each refresh |
+| A new upstream workflow runs in the fork | Step 8 disables it, on every daily run |
+| GitHub keeps a fork's schedules off, or stops them after 60 days without activity | Step 8 re-enables `vendor.yml` daily; the plan checks that the first scheduled run happened, and toggles the workflow off and on if not |
 | The rebuilt image differs on every build | Only a new release or a new patch triggers a build (§2.2, step 2) |
 | VRAM contention on the 4 GiB A400 | Accepted (§5); measured after the switch; CPU rollback is one image line |
 | 0.20.0 migrations are one-way | Pre-migration copy in `backups/`; the restore is in the plan |
