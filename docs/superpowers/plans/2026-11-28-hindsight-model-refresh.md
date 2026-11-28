@@ -584,6 +584,13 @@ It takes about 90 s, because of the 65 s pause before P3b. The first line must r
 
 P3a and P3b are information, not a gate. Write down each status: 200, 413 (token budget) or 400 (output cap).
 
+**Result (2026-11-28, 16:54):**
+- An earlier probe with Python's `urllib` got `403 error code: 1010` and a 30-minute CPA cooldown. With the SDK (`AsyncOpenAI/Python 2.24.0`) Cloudflare let it through, so no User-Agent override is needed.
+- P1a, P1b, P2a, P2b: all `200`, schema-valid JSON, `think_tag=False` (79–142 tokens in). **Decision: `drop`.** The commit after Task 4 removes `EXTRA_BODY`.
+- P3a: `400`, ``max_tokens` must be less than or equal to `16384``. Retain sends 64000, so it never fails over to Groq.
+- P3b: `413`, `input tokens per minute (ITPM): Limit 7000, Requested 11713`.
+- From 72 h of `slow llm call` lines (biased toward large calls), the share under 7K input tokens: consolidation 16%, reflect 3%, reflect tool turns 2%, mental-model delta 1%, mental-model retraction 76%.
+
 - [ ] **Step 3: Groq limits `[USER]` (optional)**
 
 Ask the user to open the Groq console's limits page and read off qwen3.8-27b's RPM, RPD, TPM and TPD. The spec's figures (§6) are Groq's published base-plan table. Record what the page shows for Task 11.
