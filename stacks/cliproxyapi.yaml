@@ -3,12 +3,15 @@
 # Google AI Pro subscription pool: CLIProxyAPI (CPA) + Oh My CPA (OMC) dashboard.
 # See docs/superpowers/specs/2026-11-26-cliproxyapi-gateway-design.md
 #
-# TEST PHASE: two non-primary Google accounts via Antigravity OAuth. No consumer
-# stack is wired to this yet. Accepted risk: Google suspends Antigravity access
-# (403 ToS) for accounts used through third-party tools.
+# TEST PHASE: two non-primary Google accounts via Antigravity OAuth. Accepted
+# risk: Google suspends Antigravity access (403 ToS) for accounts used through
+# third-party tools.
 #
-# Consumers (later) on the external shared-services network call
+# Consumers on the external shared-services network call
 #   http://cliproxyapi:8317/v1   (OpenAI-compatible; Bearer = a key in access.api-keys)
+# Wired today: hindsight's failover member 1 (stacks/hindsight.yaml) uses the
+# Groq openai-compatibility provider defined in config.yaml, not the Google
+# accounts. Removing that provider or hindsight's client key breaks its failover.
 # Machines on the Nebula overlay tagged access:cpa call
 #   http://[fdef:c0:c0:9189:b06a:11df:1076:327c]:8317     (Claude Code: ANTHROPIC_BASE_URL; one key per machine)
 #

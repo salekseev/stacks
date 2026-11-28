@@ -130,6 +130,8 @@ services:
         condition: service_healthy
       # Wait until each TEI serves its model: a deploy that changes a model
       # restarts that TEI, and hindsight should not start against it mid-load.
+      # Their start_period is 300s, so a first download of a model cannot turn
+      # a TEI unhealthy and leave hindsight in Created.
       tei-embed:
         condition: service_healthy
       tei-reranker:
@@ -237,13 +239,16 @@ services:
   # Temporary: serves hs-embed-1 next to tei-embed for the one-off re-embed
   # (docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md §4),
   # then goes away when tei-embed itself switches. Hindsight does not call it.
-  # It shares tei-embed's cache, so that switch downloads nothing.
+  # It shares tei-embed's cache, so that switch downloads nothing. Pinned to a
+  # revision: Hindsight names every TEI model tei::384, so new upstream weights
+  # would silently stop matching the stored vectors.
   tei-embed-next:
     image: ghcr.io/huggingface/text-embeddings-inference:86-1.10.0
     container_name: hindsight-tei-embed-next
     user: "568:568"
     command:
       - "--model-id=hindsight-ai/hs-embed-1"
+      - "--revision=241c31fa81801ed1fedc5370a008b89d8ccba025"
       - "--port=80"
       - "--max-concurrent-requests=256"
       - "--max-batch-tokens=8192"
@@ -267,7 +272,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 300s
     restart: unless-stopped
 
   tei-reranker:
@@ -301,7 +306,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 300s
     restart: unless-stopped
 
 
