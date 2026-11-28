@@ -35,7 +35,7 @@ Decisions taken while brainstorming:
 ### 2.1 Branches
 
 - **`vendor`** is the fork's **default branch**, because scheduled workflows run only from the default branch. Its
-  history is the latest upstream release tag, then the commit that adds this pipeline (§2.2, §2.4), then our fixes
+  history is the latest upstream release tag, then the commits that add this pipeline (§2.2, §2.4), then our fixes
   (today: `answer_without_approval`).
 - **Upstream PR branches** (`fix/yandex-answer-without-approval`, …) stay based on upstream `main`. A fix runs on the
   speaker once it is cherry-picked onto `vendor`.
@@ -63,23 +63,25 @@ Steps:
 4. **On a rebase conflict:** abort, then open the issue *"vendor: patches do not apply to vX.Y.Z"*, or comment on it if
    it is already open, naming the commit that failed. Nothing is published and the branch is not pushed, so stacks keeps
    running the current image.
-5. **Disable every workflow except `vendor.yml`**, with `gh workflow disable` and the built-in token's `actions: write`.
-   A rebase can bring new upstream workflow files, which GitHub enables by default.
-6. **Test:** `cargo test -p duowave-ears --features yandex-station` (the crate our patches touch). The image build in the
+5. **Test:** `cargo test -p duowave-ears --features yandex-station` (the crate our patches touch). The image build in the
    next step compiles everything else.
-7. **Build and push** with upstream's `Dockerfile.prod`, target `production`, platform `linux/amd64`, to
+6. **Build and push** with upstream's `Dockerfile.prod`, target `production`, platform `linux/amd64`, to
    `ghcr.io/salekseev/duowave-gateway:<latest version>-vendor`. Labels: `org.opencontainers.image.revision` = the rebased
    HEAD, `org.opencontainers.image.version` = the tag, `org.opencontainers.image.source` =
    `https://github.com/salekseev/duowave`. Build cache: `type=gha`. With `publish: false` the run builds but does not
    push.
-8. **Only after a successful push:** `git push --force-with-lease=<ref>:<old sha> origin <ref>` with the octo-sts token
+7. **Only after a successful push:** `git push --force-with-lease=<ref>:<old sha> origin <ref>` with the octo-sts token
    (§2.4), then close the issue if one is open. The branch therefore always matches the published image.
+8. **Disable every workflow except `vendor.yml`**, with `gh workflow disable` and the built-in token's
+   `actions: write`. A rebase can bring new upstream workflow files. GitHub enables them by default, and it registers
+   them only once they are on the default branch, so this runs after the push.
 
 ### 2.3 Upstream's workflows in the fork
 
 `ci`, `mirror-check` (hourly), `release` (on `v*` tags), `station-emulator`, `warm-cache` (daily) and `yam-registry` are
-disabled in the fork's Actions settings. That is a setting, not a file, so rebases do not undo it, and step 5 catches any
-workflow upstream adds later. The pipeline never pushes `v*` tags.
+disabled in the fork's Actions settings. That is a setting, not a file, so rebases do not undo it, and step 8 catches any
+workflow upstream adds later. The pipeline never pushes `v*` tags. Issues are enabled on the fork (forks start with them
+off) for step 4's issue.
 
 ### 2.4 Token
 
@@ -91,7 +93,7 @@ short-lived token, so no secret is stored:
   subject `repo:salekseev/duowave:ref:refs/heads/vendor`, permissions `contents: write`, `workflows: write`;
 - the octo-sts app must be installed on `salekseev/duowave` *(verify)*.
 
-The built-in token covers everything else: `packages: write` (push), `issues: write`, `actions: write` (step 5).
+The built-in token covers everything else: `packages: write` (push), `issues: write`, `actions: write` (step 8).
 
 ## 3. The image
 
@@ -220,10 +222,10 @@ Rollback:
 
 | Risk | Handling |
 |---|---|
-| A rebase applies cleanly but a patch no longer fits a refactored upstream | Step 6 tests catch what they cover; the stacks PR, deployed and tried by voice, is the gate |
+| A rebase applies cleanly but a patch no longer fits a refactored upstream | Step 5 tests catch what they cover; the stacks PR, deployed and tried by voice, is the gate |
 | Upstream changes `Dockerfile.prod` or the build | The run fails and nothing is published; the failed run is the signal |
 | Upstream rewrites history (no ancestor tag) | Step 1 fails and opens the issue |
-| A new upstream workflow runs in the fork | Step 5 disables it after each rebase |
+| A new upstream workflow runs in the fork | Step 8 disables it after each refresh |
 | The rebuilt image differs on every build | Only a new release or a new patch triggers a build (§2.2, step 2) |
 | VRAM contention on the 4 GiB A400 | Accepted (§5); measured after the switch; CPU rollback is one image line |
 | 0.20.0 migrations are one-way | Pre-migration copy in `backups/`; the restore is in the plan |
