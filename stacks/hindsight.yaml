@@ -80,16 +80,15 @@ services:
       # gateway from codex-lb, so failover still has somewhere to go when
       # codex-lb is down. Its key, HINDSIGHT_API_LLM_1_API_KEY, is in the secret
       # file: members do not inherit the primary's key. REASONING_EFFORT=none
-      # spends no thinking tokens on bulk work. reasoning_format=hidden: without
-      # it, the strict json_schema request that reflect's tool turns send
-      # failed (probe P2, 2026-11-28). The free tier allows 8K tokens a minute,
-      # so calls larger than that fail here with 413.
+      # spends no thinking tokens on bulk work. Probed 2026-11-28 on the free
+      # tier: over 7K input tokens a minute is a 413 and max_tokens over 16384
+      # a 400, so only small calls fail over here, and retain (max_tokens 64000)
+      # never does.
       # See docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md
       HINDSIGHT_API_LLM_1_PROVIDER: openai
       HINDSIGHT_API_LLM_1_BASE_URL: http://cliproxyapi:8317/v1
       HINDSIGHT_API_LLM_1_MODEL: qwen/qwen3.8-27b
       HINDSIGHT_API_LLM_1_REASONING_EFFORT: none
-      HINDSIGHT_API_LLM_1_EXTRA_BODY: '{"reasoning_format":"hidden"}'
       HINDSIGHT_API_LLM_STRATEGY: '{"mode": "failover"}'
       # Failover advances only after a member exhausts its own retries; the
       # default of 3 would burn three luna attempts per call under a 429.
