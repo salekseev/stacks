@@ -166,3 +166,64 @@ Data: 182,658 rows in `public.memory_units` and 485 in `public.mental_models` (2
 
 - `hs-decide-1-flash`: observe A400 usage over a week, including Frigate and Plex peaks. The idle snapshot shows about 3.7 GB free, which is more than the earlier 2.6 GB estimate, but not a peak. Then size `--max-model-len` and `HINDSIGHT_API_DECISION_MODEL_MAX_REQUEST_TOKENS`.
 - File the TEI identity issue upstream, if the user agrees.
+
+## 8. As-built (2026-11-28)
+
+Shipped as PR #246 (`fea6edd`, deployed 22:27Z) and PR #247 (`e60f87c`, deployed 22:46Z). The plan was executed the same day. The two YAML tasks were done by subagents with a byte-for-byte check against the plan plus a code-quality review; the host steps were run directly.
+
+### Failover member 1: Groq through CPA
+
+| Probe (OpenAI SDK, from the hindsight container) | Result |
+|---|---|
+| P1 soft schema, with and without `reasoning_format` | 200, schema-valid JSON |
+| P2 strict `json_schema`, with and without `reasoning_format` | 200, schema-valid JSON, so **`EXTRA_BODY` was dropped** (Groq does not enforce the rule from §2.4 with `reasoning_effort: none`) |
+| P3a `max_tokens: 64000` | 400: `max_tokens` must be at most 16384 for `qwen/qwen3.8-27b` |
+| P3b about 11.7K input tokens | 413 on the free key (7,000 input tokens a minute); 200 after the key switch below |
+
+- **User-Agent:** a first probe sent with Python's `urllib` got Cloudflare's `403 error code: 1010`, and CPA put the credential in its 30-minute cooldown (§6). The SDK's `AsyncOpenAI/Python 2.24.0` passes, so no `DEFAULT_HEADERS` override is needed.
+- **Keys:** CPA's Groq provider held two keys from two Groq accounts. The Developer-tier key (500K tokens a minute, 500K requests a day) had `weight: 0`, which CPA v8.1.8 excludes from routing (`internal/credentialweight`). All traffic went to the free key (8K a minute, 1K a day).
+  - At the user's request, the free key was removed through `/v8/management/config/api-keys/openai-compatibility` and the Developer key set to `weight: 1`.
+  - Backup: `config.yaml.bak-2026-11-28-groq` (568:568, 0600).
+- **Groq limits now:** 131,072-token context, 500K tokens a minute, and `max_tokens` at most 16,384 on every tier. Reflect, consolidation and mental-model calls can fail over. Retain, which asks for 64,000, cannot.
+- **Startup:** Hindsight's own startup check of the member passed (`Connection verified: openai/qwen/qwen3.8-27b`), and all four per-operation member clients run with `reasoning_effort=none`. That confirms in production what the 1.3.0 source showed: members take `member.reasoning_effort or LLM_REASONING_EFFORT`, never the per-operation efforts.
+
+### TEI and GPU
+
+- **Pre-warm smoke test on the A400:** hs-rerank-1 took 318 MiB, ranking the relevant text 0.996 and the others ≤ 0.004. hs-embed-1 took 286 MiB, 384-d, norm 1. A first download on a new deploy is no longer a risk.
+- **After PR #246:** GPU at 2,485 of 4,094 MiB in use. The three TEIs used 762 MiB (158 + 286 + 318); Frigate and others used about 1.1–1.7 GB at different times of day.
+- **Review follow-ups in PR #246:** hs-embed-1 is pinned to `--revision=241c31fa81801ed1fedc5370a008b89d8ccba025`, the TEIs got `start_period: 300s`, and `stacks/cliproxyapi.yaml`'s header now names hindsight as a consumer.
+- **Reranker latency:** hs-rerank-1 scores 300 candidates in 0.80–0.83 s, against MiniLM's 0.42 s median. Recall end to end takes 1.2 s.
+- **Cache ownership:** the new `models--hindsight-ai--hs-rerank-1` directory is `568:0`, like every other entry in that cache, against the plan's `568:568`. TEI (uid 568) reads it fine.
+
+### Re-embed
+
+| Step | Result |
+|---|---|
+| Baseline: stored vectors against bge | `memory_units` median 0.9993, p05 0.981; `mental_models` median 1.000 |
+| Stored vectors against hs-embed-1, before the run | median 0.02 (unrelated spaces) |
+| Throughput, hs-embed-1 on the A400 | 1,045 texts/s (bge: 933) |
+| `docker stop hindsight` | 22:30:17Z, exit 0 |
+| Backup (after the stop) | 978.6 MB in about 2 min, hard-linked as `pre-reembed-20261128.dump` |
+| `hindsight-admin reembed --all-schemas` (one-off container against `tei-embed-next`) | `New embedding model: tei::384`; `public: swapped, 183363 rows embedded`; 22:32:33–22:38:26Z, exit 0; per-bank vector indexes rebuilt |
+| PR #247 deploy | `tei-embed` on hs-embed-1 (sha `241c31f`); Portainer removed `tei-embed-next`; Compose started the stopped `hindsight` at 22:46:35Z |
+| Outage | about 16 minutes (22:30:17–22:46:35Z) |
+| `reembed --all-schemas --finish` | `public: finished`; no re-embed triggers left |
+| V5: stored vectors against hs-embed-1 | cosine 1.0000 (minimum, p05, median and maximum) for 400 `memory_units` and 50 `mental_models` |
+| V5: recall and log | 17 results in 1.2 s; no guard, 503 or traceback lines |
+
+Pending: the check of rows written after the restart (plan Task 10 Step 6). No rows had been written in the first minutes.
+
+### Deviations from the plan
+
+- The CPA key change and the `EXTRA_BODY` drop are above.
+- The backup ran after `docker stop` (spec §4 was updated before execution).
+- Two names in the one-off env matched the secret-name check: `GPG_KEY`, the Python image's public signing fingerprint, and `TOKENIZERS_PARALLELISM`. Neither is a secret.
+- The pre-warm TEI's `/info` showed `model_sha: null` for the unpinned reranker, which is expected.
+
+### Still open
+
+- Revoke the free Groq key in its Groq account, if nothing else uses it.
+- Retention of `env.bak-2026-11-28`, `config.yaml.bak-2026-11-28-groq` and `pre-reembed-20261128.dump`.
+- Retain failover: possible only with `HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS` at 16384 or less, which also caps the primary. Not changed.
+- Decision model: Cloudflare Clef (`cloudflare` provider) is limited to recall and consolidation in 1.3.0. The suggested trial is `clef-flash` for consolidation only. `hs-decide-1-flash` remains the only route to the reflect gain (§7).
+- The upstream TEI identity issue (§6), only with the user's OK.
