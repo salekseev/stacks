@@ -556,7 +556,7 @@ Expected: `vendor`
 ```bash
 gh workflow list -R salekseev/duowave --all --json path,state \
   --jq '.[] | select(.state == "active" and .path != ".github/workflows/vendor.yml") | .path' \
-  | while read -r path; do gh workflow disable -R salekseev/duowave "$(basename "$path")"; done
+  | while read -r wf; do gh workflow disable -R salekseev/duowave "$(basename "$wf")"; done   # not `path`: zsh ties it to PATH
 gh workflow list -R salekseev/duowave --all --json name,state --jq '.[] | "\(.state) \(.name)"'
 ```
 Expected: `active vendor`, and every other line `disabled_manually` (ci, mirror-check, release, station emulator,
