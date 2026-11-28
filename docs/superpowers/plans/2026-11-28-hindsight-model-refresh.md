@@ -591,6 +591,8 @@ P3a and P3b are information, not a gate. Write down each status: 200, 413 (token
 - P3b: `413`, `input tokens per minute (ITPM): Limit 7000, Requested 11713`.
 - From 72 h of `slow llm call` lines (biased toward large calls), the share under 7K input tokens: consolidation 16%, reflect 3%, reflect tool turns 2%, mental-model delta 1%, mental-model retraction 76%.
 
+**Follow-up (2026-11-28, about 17:10):** CPA's Groq provider had two keys from two Groq accounts. The Developer-tier key (500K tokens a minute, 500K requests a day) had `weight: 0`, which CPA v8.1.8 excludes from routing (`internal/credentialweight`). The free key (8K a minute, 1K a day) took all traffic. At the user's request, the free key was removed through `/v8/management/config/api-keys/openai-compatibility`, after a backup to `config.yaml.bak-2026-11-28-groq`, and the Developer key set to `weight: 1`. Through CPA, the 11.7K-token request then returned 200 (11,653 tokens in). The context window is 131,072 on both tiers, and `max_tokens` is capped at 16,384 on both, so retain still never fails over to Groq.
+
 - [ ] **Step 3: Groq limits `[USER]` (optional)**
 
 Ask the user to open the Groq console's limits page and read off qwen3.8-27b's RPM, RPD, TPM and TPD. The spec's figures (§6) are Groq's published base-plan table. Record what the page shows for Task 11.
