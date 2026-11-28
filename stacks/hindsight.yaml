@@ -55,8 +55,9 @@ services:
       # The codex-lb key is `opportunistic` traffic: it only spends expendable
       # account capacity and is refused when the pool must keep reserve, which
       # falls through to member 1 below.
-      # HINDSIGHT_API_LLM_API_KEY = this stack's codex-lb key. It lives in
-      # /run/secrets/hindsight_env: the ONE LLM var allowed there. Routing and
+      # HINDSIGHT_API_LLM_API_KEY = this stack's codex-lb key and
+      # HINDSIGHT_API_LLM_1_API_KEY = its CLIProxyAPI client key. Both live in
+      # /run/secrets/hindsight_env, the only LLM vars allowed there. Routing and
       # tuning stay here as the single source of truth.
       # openai-responses (/v1/responses), not openai (chat/completions): it is
       # the Codex wire format, so codex-lb relays instead of translating, and it
@@ -67,35 +68,42 @@ services:
       HINDSIGHT_API_LLM_PROVIDER: openai-responses
       HINDSIGHT_API_LLM_BASE_URL: http://codex-lb:2455/v1
       HINDSIGHT_API_LLM_MODEL: gpt-6-luna
-      # Structured output without response_format on chat/completions members.
-      # Member 1's server rejects response_format ("no constrained decoding"),
-      # which failed every reflect after failover. false = schema in the prompt
-      # only. Global, but read only by the openai provider (member 1 here); the
-      # openai-responses primary keeps native text.format.
+      # Soft-schema calls (retain, consolidation) on chat/completions members
+      # send the schema in the prompt only, with no response_format. Reflect's
+      # tool turns still send a strict json_schema
+      # (HINDSIGHT_API_LLM_STRICT_SCHEMA_REFLECT defaults to true). Global, but
+      # read only by the openai provider (member 1 here); the openai-responses
+      # primary keeps native text.format.
       HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_JSON_MODE: "false"
-      # Member 1: local vLLM on the 192.168.1.147 box (that host is NOT
-      # silverstone). REASONING_EFFORT=none because gemma-4 otherwise emits a
-      # thinking block that burns tokens on fact extraction.
+      # Member 1: Groq qwen/qwen3.8-27b (Developer tier, billed per token)
+      # through the CLIProxyAPI stack (stacks/cliproxyapi.yaml) over
+      # shared-services. It is a separate gateway from codex-lb, so failover
+      # still has somewhere to go when codex-lb is down. Its key,
+      # HINDSIGHT_API_LLM_1_API_KEY, is a CPA client key in the secret file:
+      # members do not inherit the primary's key. REASONING_EFFORT=none spends
+      # no thinking tokens on bulk work. Groq's limits (checked 2026-11-28):
+      # 131K context, 500K tokens a minute, max_tokens at most 16384, so retain
+      # (max_tokens 64000) never fails over here; the other operations do.
+      # See docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md
       HINDSIGHT_API_LLM_1_PROVIDER: openai
-      HINDSIGHT_API_LLM_1_BASE_URL: http://192.168.1.147:8080/v1
-      HINDSIGHT_API_LLM_1_MODEL: gemma-4-12b
-      HINDSIGHT_API_LLM_1_API_KEY: none
+      HINDSIGHT_API_LLM_1_BASE_URL: http://cliproxyapi:8317/v1
+      HINDSIGHT_API_LLM_1_MODEL: qwen/qwen3.8-27b
       HINDSIGHT_API_LLM_1_REASONING_EFFORT: none
       HINDSIGHT_API_LLM_STRATEGY: '{"mode": "failover"}'
       # Failover advances only after a member exhausts its own retries; the
       # default of 3 would burn three luna attempts per call under a 429.
       HINDSIGHT_API_LLM_MAX_RETRIES: "1"
       HINDSIGHT_API_LLM_TIMEOUT: "600"
-      # Was 1, tuned for llama.cpp --parallel 1. vLLM batches continuously and
-      # the primary is a remote API, so serial calls were leaving both idle.
+      # Was 1, tuned for llama.cpp --parallel 1. Both members are remote APIs,
+      # so serial calls only left them idle.
       HINDSIGHT_API_LLM_MAX_CONCURRENT: "4"
       # Reasoning effort per operation. Unset sends no reasoning parameter at
       # all, leaving luna on the Codex backend's own default; these pin it so
       # thinking volume is a deliberate choice instead of an upstream default
       # that can shift. Reflect is user-visible synthesis and gets the most;
       # retain and consolidation are bulk work and sit at the medium floor.
-      # Member 1 keeps its own explicit `none`, so raising these never
-      # re-enables gemma-4's thinking block.
+      # Member 1 keeps its own explicit `none`, so raising these never turns
+      # on qwen3.8's thinking.
       HINDSIGHT_API_REFLECT_LLM_REASONING_EFFORT: high
       HINDSIGHT_API_RETAIN_LLM_REASONING_EFFORT: medium
       HINDSIGHT_API_CONSOLIDATION_LLM_REASONING_EFFORT: medium
@@ -118,6 +126,14 @@ services:
       - "9999"
     depends_on:
       hindsight-db:
+        condition: service_healthy
+      # Wait until each TEI serves its model: a deploy that changes a model
+      # restarts that TEI, and hindsight should not start against it mid-load.
+      # Their start_period is 300s, so a first download of a model cannot turn
+      # a TEI unhealthy and leave hindsight in Created.
+      tei-embed:
+        condition: service_healthy
+      tei-reranker:
         condition: service_healthy
     restart: unless-stopped
     # Phase-2: also join the host-created shared-services net so the hermes stack can
@@ -219,15 +235,54 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # Temporary: serves hs-embed-1 next to tei-embed for the one-off re-embed
+  # (docs/superpowers/specs/2026-11-28-hindsight-model-refresh-design.md §4),
+  # then goes away when tei-embed itself switches. Hindsight does not call it.
+  # It shares tei-embed's cache, so that switch downloads nothing. Pinned to a
+  # revision: Hindsight names every TEI model tei::384, so new upstream weights
+  # would silently stop matching the stored vectors.
+  tei-embed-next:
+    image: ghcr.io/huggingface/text-embeddings-inference:86-1.10.0
+    container_name: hindsight-tei-embed-next
+    user: "568:568"
+    command:
+      - "--model-id=hindsight-ai/hs-embed-1"
+      - "--revision=241c31fa81801ed1fedc5370a008b89d8ccba025"
+      - "--port=80"
+      - "--max-concurrent-requests=256"
+      - "--max-batch-tokens=8192"
+      - "--auto-truncate"
+      - "--max-client-batch-size=64"
+    environment:
+      HF_HOME: /data
+    volumes:
+      - /mnt/spool/apps/data/hindsight/tei-embed/cache:/data
+    expose:
+      - "80"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    restart: unless-stopped
+
   tei-reranker:
     image: ghcr.io/huggingface/text-embeddings-inference:86-1.10.0
     container_name: hindsight-tei-reranker
     user: "568:568"
     command:
-      - "--model-id=cross-encoder/ms-marco-MiniLM-L-6-v2"
+      - "--model-id=hindsight-ai/hs-rerank-1"
       - "--port=80"
       - "--max-concurrent-requests=256"
-      - "--max-batch-tokens=4096"
+      - "--max-batch-tokens=8192"
       - "--payload-limit=33554432"
       - "--auto-truncate"
       # Match Hindsight's HINDSIGHT_API_RERANKER_TEI_BATCH_SIZE (default TEI cap is 32).
@@ -250,7 +305,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 300s
     restart: unless-stopped
 
 
