@@ -207,6 +207,22 @@
         "dependencies",
         "renovate"
       ]
+    },
+    {
+      "description": "DuoWave moves as one reviewed PR, never automerged (docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md §4.2): our gateway, built by salekseev/duowave's vendor workflow and tagged <upstream version>-vendor, and upstream's asr-cuda of the same release. The ci job `duowave` fails while their versions differ. Placed after the patch/minor/major rules so it wins",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/salekseev/duowave-gateway",
+        "ghcr.io/duowaveai/duowave/asr-cuda"
+      ],
+      "groupName": "duowave",
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "renovate"
+      ]
     }
   ],
   "labels": [
