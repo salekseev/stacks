@@ -23,29 +23,20 @@
 # ghcr.io/salekseev/duowave-gateway:<version>-vendor. Today's fix is
 # answer_without_approval (duowaveai/duowave#3): the station asks Yandex to
 # wait for its approval, and without the fix every request the gateway relays
-# to Yandex goes unanswered ("Яндекс не ответил"). Renovate moves the gateway
-# and asr-cuda together in one reviewed PR; the ci job `duowave` fails while
-# their versions differ.
+# to Yandex goes unanswered ("Яндекс не ответил"). Renovate brings each new
+# gateway in a reviewed PR.
 # Design: docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md
 #
-# The gateway image has no recognizer of its own. Hearing is upstream's GigaAM
-# image, its CUDA build, on silverstone's RTX A400 (4 GiB, shared with Frigate,
-# Hindsight and Plex). GIGAAM_MODEL is pinned: a new container does not
-# remember a model chosen before, and a pinned model that fails to load stops
-# the server instead of falling back. The weights stay in the cache: v4_rnnt
-# (~490 MB, fetched at the first start) and the earlier v3_e2e_rnnt, kept for
-# going back. Back to the CPU: image ghcr.io/duowaveai/duowave/asr:<version>,
-# GIGAAM_DEVICE cpu, no deploy block. The recognizer is not published on the
-# host. This file has no build: key: Portainer Git deploy builds whenever
-# build: is present, and that build cannot write inside the Portainer
-# container.
-#
-# For now the CUDA build recognizes on the CPU (GIGAAM_DEVICE cpu). Its server
-# runs each request on a new thread, and on CUDA a new thread costs ~300 ms:
-# the GPU took ~620 ms an utterance where the CPU takes ~230 ms. Set
-# GIGAAM_DEVICE back to cuda with the release that carries
-# duowaveai/duowave#4 (one worker thread: 64 ms on this GPU). The GPU
-# reservation stays for that.
+# Hearing is the shared GigaAM v4 server, gigaam-server (stacks/gigaam.yaml), on
+# silverstone's GPU; Hermes uses it too. The gateway reaches it on
+# shared-services and sends each utterance as a 16 kHz WAV. It serves one model,
+# gigaam-v4-rnnt, which hears Russian and English, and takes one request at a
+# time: a 4 s command takes 0.15 s, and a two-minute voice note ahead of it
+# costs it about 2.5 s more (measured 2026-11-29), inside DuoWave's 8 s ASR
+# timeout; only the server's first long request after a start is slower (9 s).
+# Until this change the stack ran its own recognizer (service asr, upstream's
+# asr-cuda image); git history has it, for going back.
+# Design: docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md
 #
 # LLM_API_KEY is taken at start from OPENAI_API_KEY in the existing host file,
 # mounted by the daemon. Portainer does not open that file. The data directory
@@ -53,37 +44,17 @@
 #   install -d -o 1000 -g 1000 /mnt/spool/apps/data/duowave
 
 services:
-  asr:
-    image: ghcr.io/duowaveai/duowave/asr-cuda:0.20.0@sha256:96641cf2e15482c8994b7e77c29239234d18807e66156b3387692ade07567228
-    container_name: duowave-asr
-    restart: unless-stopped
-    environment:
-      GIGAAM_DEVICE: cpu
-      GIGAAM_MODEL: v4_rnnt
-    networks:
-      - hear
-    volumes:
-      - /mnt/spool/apps/data/duowave/asr-cache:/cache
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
   gateway:
     image: ghcr.io/salekseev/duowave-gateway:0.20.0-vendor@sha256:a11f8f8d73144fd704f07d3ffd5eddbb839811ba7414c4b3e9d4f6fbc8f196a4
     container_name: duowave-gateway
     restart: unless-stopped
-    # shared-services is how this service reaches codex-lb. The default
-    # route stays on a bridge: the IoT router does not answer 192.168.99.10,
-    # so forcing that gateway takes Yandex with it.
+    # shared-services is how this service reaches codex-lb and
+    # gigaam-server. The default route stays on a bridge: the IoT router does
+    # not answer 192.168.99.10, so forcing that gateway takes Yandex with it.
     networks:
       iot:
         ipv4_address: 192.168.99.10
       shared-services: {}
-      hear: {}
     # The image runs as uid 1000. The secret file on the host is that uid,
     # mode 600, so the process can read it. Only OPENAI_API_KEY is copied out.
     entrypoint:
@@ -122,7 +93,8 @@ services:
       YANDEX_VOICE: music
       STATION_PAIRING: tofu
       PANEL_REMOTE: "false"
-      ASR_BASE_URL: http://asr:8090/v1
+      ASR_BASE_URL: http://gigaam-server:8770/v1
+      ASR_MODEL: gigaam-v4-rnnt
     volumes:
       - /mnt/spool/apps/data/duowave:/data
 
@@ -133,12 +105,10 @@ secrets:
 
 networks:
   # Created out-of-band: `docker network create shared-services`.
-  # The gateway reaches codex-lb (stacks/codex-lb.yaml) by name here.
+  # The gateway reaches codex-lb (stacks/codex-lb.yaml) and gigaam-server
+  # (stacks/gigaam.yaml) by name here.
   shared-services:
     external: true
-  # Gateway to the recognizer. Not the IoT VLAN and not shared-services.
-  hear:
-    driver: bridge
   iot:
     driver: ipvlan
     driver_opts:
