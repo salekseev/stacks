@@ -33,7 +33,7 @@
 # gigaam-v4-rnnt, which hears Russian and English, and takes one request at a
 # time: a 4 s command takes 0.15 s, and a two-minute voice note ahead of it
 # costs it about 2.5 s more (measured 2026-11-29), inside DuoWave's 8 s ASR
-# timeout; only the server's first long request after a start is slower (9 s).
+# timeout.
 # Until this change the stack ran its own recognizer (service asr, upstream's
 # asr-cuda image); git history has it, for going back.
 # Design: docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md
