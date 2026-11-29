@@ -38,6 +38,13 @@ services:
       GIGAAM_CACHE_DIR: /models
       GIGAAM_BATCH_SIZE: "2"
       PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      # PyTorch's default cuDNN API builds a plan on the CPU for each convolution
+      # input shape a thread has not seen: about 250 ms for every new audio
+      # length, and nearly every utterance is one (a 4 s command took 0.4 s, not
+      # 0.14 s; the first long request after a start, 8 s, not 2.6 s). The older
+      # API has no such cost; transcripts and GPU memory are the same (measured
+      # 2026-11-29).
+      TORCH_CUDNN_V8_API_DISABLED: "1"
     networks:
       - shared-services
     volumes:
