@@ -57,18 +57,24 @@ GigaAM's v4 RNNT is a **dual-head** model (`GigaAMDualASR`): `_decode` returns o
 The patch, kept as small as the change needs:
 
 1. **`gigaam/asr.py`:** when `_decode` returns a dict, take its `e2e` list; single-head models are unchanged.
-2. **Pin:** `GIGAAM_REF` from `559d88d` to `e9bbf2e` in `gigaam/Dockerfile` and `gigaam/Dockerfile.xpu` (they pin
-   the same commit; XPU is not tested by us). Between the two commits are four upstream commits. Everything `asr.py`
-   uses still has the same shape at `e9bbf2e`: `load_model(name, fp16_encoder, device, download_root)`,
-   `AudioDataset(items, tokenizer=None)` with `AudioDataset.collate -> (wavs, lengths)`, `forward(wav, lengths)`,
-   `model._device`/`model._dtype`, `gigaam.preprocess.load_audio`/`SAMPLE_RATE`. GigaAM needs `torch>=2.6`; the image
-   has 2.10.0.
+2. **Pin:** `GIGAAM_REF` from `559d88d` to `e9bbf2e` in `gigaam/Dockerfile` (the CUDA image) only. Between the two
+   commits are four upstream commits. Everything `asr.py` uses still has the same shape at `e9bbf2e`:
+   `load_model(name, fp16_encoder, device, download_root)`, `AudioDataset(items, tokenizer=None)` with
+   `AudioDataset.collate -> (wavs, lengths)`, `forward(wav, lengths)`, `model._device`/`model._dtype`,
+   `gigaam.preprocess.load_audio`/`SAMPLE_RATE`. GigaAM needs `torch>=2.6`; the image has 2.10.0.
+   `gigaam/Dockerfile.xpu` stays on `559d88d` (decided in Task 2's review): from `e9bbf2e` on, GigaAM puts the
+   encoder in fp16 and autocasts only on CUDA (at `559d88d`, on any device but the CPU), so the Intel image would
+   silently run in fp32, and we have no Arc card to check it. The patched `asr.py` works with both pins.
 3. **Tests, upstream's way** (its `AGENTS.md`): a focused `unittest` first, failing for the intended reason, with a
    mocked dual-head model in the existing ASR test support (no torch, no checkpoints); then the change; then the whole
    suite (`python3 -m unittest discover -s tests -v`, `requirements-test.txt`).
 4. **README** (Russian, like the file): `v4_rnnt` among the models, served as `gigaam-v4-rnnt`, Russian and English.
 
-Not changed: the default model (`v3_e2e_rnnt`), model aliases, error envelopes, chunking, serialization. Not added:
+Not changed: the default model (`v3_e2e_rnnt`), model aliases, error envelopes, chunking, serialization. One effect
+of the pin to state in the PR: GigaAM's own short names (`rnnt`, `e2e_rnnt`, `ctc`, `e2e_ctc`, `ssl`) now mean v4,
+so `GIGAAM_MODELS=e2e_rnnt` would switch to v4; the full names (`v3_e2e_rnnt`, upstream's default) are unaffected.
+Because GigaAM changed about 3.9k lines between the pins (encoder, audio loading), the default `v3_e2e_rnnt` is also
+run for real once before the PR (Task 4). Not added:
 Multilingual-v2 (needs its language wiring and its own testing; gigastt's benchmark measured 7.7 GiB peak for it),
 choosing the `raw` head.
 
@@ -87,12 +93,18 @@ with `org.opencontainers.image.revision`. What differs from DuoWave's:
   runner frees disk space first, as upstream's own workflow does, for the torch wheels.
 - **Smoke test** instead of the version check. GitHub's runners have no GPU, so the built image runs with
   `GIGAAM_DEVICE=cpu GIGAAM_MODELS=v4_rnnt`. The checkpoint (~486 MB from Sber's CDN) is kept in `actions/cache`
-  under a key with its md5 (`af1027b4fa8b306c7aa1974e4b740fe0`). After `/health` reports `ok` with
-  `gigaam-v4-rnnt`, three requests must pass:
-  - espeak-ng "Алиса, включи музыку" (WAV, 16 kHz): `json` text contains `музык`;
+  under a key with the md5 that the built image's GigaAM expects for it (read from the image, so a new pin with a
+  new checkpoint never restores a stale file). After `/health` reports `ok` with `gigaam-v4-rnnt`, these must pass:
+  - espeak-ng "Алиса, включи музыку" (WAV): `json` text contains `музык`;
   - espeak-ng "Turn on the music": text contains `music`;
-  - a ~60 s clip of espeak-ng sentences separated by 1 s silences: `verbose_json` with `duration` over 50 s and at
-    least two segments, which proves the silero split path.
+  - a ~60 s clip of espeak-ng sentences with pauses: `verbose_json` with `duration` over 50 s, at least two segments
+    and word timestamps on the whole clip's timeline (the last word after 30 s), which proves the silero split path.
+    It checks structure, not accuracy: GigaAM v3 and v4 alike, on either pin, hear espeak-ng's longer Russian
+    sentences poorly (found while building the smoke test; upstream's untouched v1.0.0 gives the same text);
+  - `stream=true` on the short phrase ends with a `transcript.text.done` whose text contains `музык`.
+
+  Every request has a time limit and the smoke step has its own timeout; the builder's layer copy is pruned after
+  the build to leave the runner disk for the image.
 
 ### 2.4 Upstream's workflows in the fork
 
@@ -205,9 +217,10 @@ the GPU as on the CPU, and removing `duowave-asr` frees about as much.
 ## 6. Upstream PRs
 
 1. **v4 support** (§2.2), from `feat/gigaam-v4` to `EvilFreelancer/docker-gigaam-server` `main`: the tests, the README,
-   and evidence from a real run (the CI smoke test on the CPU, and silverstone's GPU latency and memory). The PR says
-   that XPU was not tested. It asks whether a CPU image in upstream's build matrix (`TORCH_INDEX` CPU index) would be
-   welcome; that would be a second PR only if he wants it.
+   and evidence from a real run (the CI smoke test on the CPU, `v3_e2e_rnnt` run locally at the new pin, and
+   silverstone's GPU latency and memory). The PR says why the XPU image keeps its pin, and that the short names now
+   mean v4. It asks whether a CPU image in upstream's build matrix (`TORCH_INDEX` CPU index) would be welcome; that
+   would be a second PR only if he wants it.
 2. **Only if §8 shows it:** if a request on a pool thread that is new to CUDA pays the ~300 ms cost measured in
    DuoWave's server, the fix is one inference worker thread (as in duowaveai/duowave#4), patched on `vendor` and
    offered upstream.
@@ -253,6 +266,8 @@ Rollback: DuoWave by reverting PR B (its `asr` service returns as it was); the s
 | Sber's CDN is slow or down | Only the first start and a CI cache miss download; the stack keeps its cached copy |
 | Upstream does not merge | We carry a small patch on a quiet repository; a conflict opens an issue and stacks keeps the current image |
 | Upstream rewrites history or stops releasing | The planner fails and opens an issue; the current image keeps running |
+| GitHub disables the fork's schedule after 60 days without repository activity (likely: upstream has one release and `vendor` is pushed only on a change) | Accepted, as in the DuoWave fork (whose review dropped a keep-alive): GitHub emails before it disables; re-enable `vendor` on the Actions page. A new upstream release waits until then |
+| A refresh that rebases cleanly but fails upstream's tests or the smoke test | No issue is opened (only tag and rebase failures open one, as in the DuoWave fork); GitHub's failure email reports it; the current image keeps running |
 | DuoWave's latency gets worse (HTTP plus ffmpeg decode) | Measured against the recorded numbers; rollback by reverting PR B |
 | The 4.5 GB image | Pulled once per release; silverstone has the disk |
 
