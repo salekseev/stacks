@@ -209,15 +209,13 @@
       ]
     },
     {
-      "description": "DuoWave moves as one reviewed PR, never automerged (docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md §4.2): our gateway, built by salekseev/duowave's vendor workflow and tagged <upstream version>-vendor, and upstream's asr-cuda of the same release. The ci job `duowave` fails while their versions differ. Placed after the patch/minor/major rules so it wins",
+      "description": "Our DuoWave gateway, built by salekseev/duowave's vendor workflow and tagged <upstream version>-vendor (docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md §4.2): each new image or digest is one reviewed PR, never automerged. Its recognizer is the shared GigaAM server now (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.4). Placed after the patch/minor/major rules so it wins",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
-        "ghcr.io/salekseev/duowave-gateway",
-        "ghcr.io/duowaveai/duowave/asr-cuda"
+        "ghcr.io/salekseev/duowave-gateway"
       ],
-      "groupName": "duowave",
       "automerge": false,
       "labels": [
         "dependencies",
