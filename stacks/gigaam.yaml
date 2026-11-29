@@ -1,0 +1,63 @@
+# $schema: https://raw.githubusercontent.com/compose-spec/compose-spec/refs/heads/main/schema/compose-spec.json
+#
+# The shared speech recognizer: GigaAM v4 (Sber, MIT) behind an OpenAI-compatible
+# POST /v1/audio/transcriptions, on silverstone's GPU. DuoWave (stacks/duowave.yaml)
+# and Hermes (stacks/hermes.yaml) reach it as http://gigaam-server:8770/v1 on
+# shared-services. Nothing is published on the host and there is no API key
+# (GIGAAM_API_KEY turns one on).
+#
+# The image is our build of EvilFreelancer/docker-gigaam-server. The fork
+# salekseev/docker-gigaam-server's default branch `vendor` is the newest upstream
+# release plus our patches (today: GigaAM v4 support, offered upstream); its
+# `vendor` workflow rebases them onto each release, runs upstream's tests and a
+# smoke test with the real model, and publishes
+# ghcr.io/salekseev/gigaam-server:<version>-vendor. Renovate brings each new
+# image in a reviewed PR.
+# Design: docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md
+#
+# v4_rnnt hears Russian and English and is served as gigaam-v4-rnnt, with the
+# text of its punctuated head. Its weights (~486 MB) download from Sber's CDN
+# into the models directory on the first start. Requests run one at a time;
+# audio over 22 s is cut at pauses (silero-vad) and recognized GIGAAM_BATCH_SIZE
+# pieces at a time. A batch of 2 keeps a long voice note's peak on the card
+# small: the RTX A400 (4 GiB) is shared with Frigate, Hindsight and Plex, and v4
+# itself takes about 600 MiB. Back to the CPU: GIGAAM_DEVICE cpu and no deploy
+# block, same image.
+#
+# The models directory must exist before the first start:
+#   install -d /mnt/spool/apps/data/gigaam/models
+
+services:
+  gigaam-server:
+    image: ghcr.io/salekseev/gigaam-server:1.0.0-vendor@sha256:72ac04212ea97b04f8cb9e00c8372120c4e34361aa6db939a410352c81429b2c
+    container_name: gigaam-server
+    restart: unless-stopped
+    environment:
+      GIGAAM_DEVICE: cuda
+      GIGAAM_MODELS: v4_rnnt
+      GIGAAM_CACHE_DIR: /models
+      GIGAAM_BATCH_SIZE: "2"
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    networks:
+      - shared-services
+    volumes:
+      - /mnt/spool/apps/data/gigaam/models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8770/health | grep -q '\"status\":\"ok\"' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 180s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+networks:
+  # Created out-of-band: `docker network create shared-services`.
+  # DuoWave's gateway and hermes-gateway reach gigaam-server by name here.
+  shared-services:
+    external: true

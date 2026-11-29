@@ -223,6 +223,16 @@
         "dependencies",
         "renovate"
       ]
+    },
+    {
+      "description": "Our GigaAM server, built by salekseev/docker-gigaam-server's vendor workflow and tagged <upstream version>-vendor (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.4): each new image or digest is one reviewed PR, never automerged. Placed after the patch/minor/major rules so it wins",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/salekseev/gigaam-server"],
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "renovate"
+      ]
     }
   ],
   "labels": [
