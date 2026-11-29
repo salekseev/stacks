@@ -25,6 +25,15 @@
 #       base_url: http://cliproxyapi:8317/v1
 #       key_env: CLIPROXYAPI_API_KEY
 # then pick one with `hermes model` (or `/model`). Model names come from each gateway's /v1/models.
+# Speech recognition (voice notes): the shared GigaAM server, stacks/gigaam.yaml, also on
+# shared-services. Set once (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.3):
+#   docker exec hermes-gateway hermes config set stt.enabled true
+#   docker exec hermes-gateway hermes config set stt.provider openai
+#   docker exec hermes-gateway hermes config set stt.openai.base_url http://gigaam-server:8770/v1
+#   docker exec hermes-gateway hermes config set stt.openai.model gigaam-v4-rnnt
+#   docker exec hermes-gateway hermes config set stt.openai.api_key unused
+# The server has no key and ignores this one, but Hermes wants one in config.yaml: a key from the
+# environment is sent to OpenAI's own URL instead. Set no stt language; v4 hears Russian and English.
 # Nothing published to host; only cloudflared reaches origins, gated by one Cloudflare Access app.
 
 services:
