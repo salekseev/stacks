@@ -171,8 +171,9 @@ and `stacks/hermes.yaml` are updated: recognition is on the CPU, a 4 s command t
   `stacks/gigaam.yaml`, so one PR moves both. PR A adds the Dockerfile half; PR B adds the stack half.
 - A package rule for it: `minimumReleaseAge: "7 days"`. Upstream releases every day or two; the repo's Monday schedule
   already limits PRs to one a week.
-- The rule disabling docker tag lookups for `ghcr.io/salekseev/gigaam-server` becomes one for
-  `ghcr.io/salekseev/gigaam-cortiq` (a tag exists only after the bump is merged), as for codex-lb and nod.
+- The rule that makes each new `ghcr.io/salekseev/gigaam-server` tag a reviewed PR is replaced by one disabling docker
+  tag lookups for `ghcr.io/salekseev/gigaam-cortiq` (a tag exists only after the bump is merged), as for codex-lb and
+  nod.
 - `GIGAAM_HF_COMMIT` is bumped by hand.
 
 ## 6. Card budget
@@ -196,14 +197,15 @@ tag check, the `ci.yml` wiring, and the Dockerfile half of the Renovate manager.
 `gigaam-cortiq:0.9.21`; the stack still runs the GPU server. Portainer redeploys about 15 s after a merge, so the image
 must exist before any stack points at it.
 
-**Measurement gate, before PR B.** Build the same Dockerfile locally, copy the image to silverstone, and run the trial
-script against it (`--network none`, as in the trial), with `CMF_THREADS` unset (all 12 threads), 4 and 6. A setting
-passes only if all hold:
+**Measurement gate, before PR B.** Pull the image PR A published onto silverstone (what PR B will deploy) and run the
+trial script against it (`--network none`, as in the trial), with `CMF_THREADS` unset (all 12 threads), 6 and 4, the
+three in turn and then all three again, so a change in the host's load does not favour one of them. A setting passes
+only if all hold:
 
 | Check | Limit |
 |---|---|
-| 4 s command, median of 10 | ≤ 0.30 s |
-| 124 s note, both runs | ≤ 6 s |
+| 4 s command, median of its 20 runs | ≤ 0.30 s |
+| 124 s note, all four runs | ≤ 6 s |
 | 14 short clips | identical to today's GPU transcripts |
 | Peak RAM (`VmHWM`) | ≤ 600 MiB |
 
