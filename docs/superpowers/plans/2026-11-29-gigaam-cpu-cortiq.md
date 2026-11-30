@@ -118,7 +118,7 @@ transcribe() {  # <file in the container> [more curl arguments]; prints the body
   ctr curl -sS --fail-with-body --max-time 120 -F "file=@$file" -F model=gigaam-v4-rnnt "$@" "$api/audio/transcriptions"
 }
 
-docker run -d --name "$name" --network none --ulimit memlock=-1:-1 \
+docker run -d --pull=never --name "$name" --network none --ulimit memlock=-1:-1 \
   -e CMF_GPU=0 -e CMF_MLOCK=1 -v "$here:/test:ro" "$image" >/dev/null
 
 # 1. Ready, and one model, named for the file.
@@ -319,19 +319,23 @@ EOF
 # prebuilt release binary plus GigaAM v4 packed from Sber's checkpoint
 # (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §3-4).
 #
-# Tag contract: the cortiq version, read from ARG CORTIQ_VERSION (the release tag, v…) in the
-# Dockerfile — derived, never hand-written. Renovate bumps that ARG
-# (customManagers in renovate.json). PRs build and run
-# stacks/gigaam/test/smoke.sh with the real model on the runner's CPU (no
-# push); master pushes.
+# Tag contract: the cortiq version without its v, read from ARG CORTIQ_VERSION
+# (the release tag) in the Dockerfile — derived, never hand-written. Renovate
+# bumps that ARG and CORTIQ_SHA256 (customManagers in renovate.json).
+#
+# Every run builds the image and runs stacks/gigaam/test/smoke.sh with the real
+# model on the runner's CPU. Only master pushes, and only after the test: pull
+# requests may merge without being up to date, so master's tree can be a
+# combination no pull request ran.
 name: gigaam image
 
 on:
   push:
     branches: [master]
+    # stacks/gigaam.yaml alone has nothing to build; its pull requests still
+    # run this through ci.yml.
     paths:
       - stacks/gigaam/**
-      - stacks/gigaam.yaml
       - .github/workflows/gigaam-image.yml
   # Pull requests run this through .github/workflows/ci.yml, which decides
   # from the changed paths whether to call it.
@@ -363,29 +367,32 @@ jobs:
           echo "tag=${version}" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${{ github.repository_owner }}/gigaam-cortiq" >> "$GITHUB_OUTPUT"
 
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: stacks/gigaam
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=gigaam
+          # A pull request's cache is visible only to that pull request.
+          cache-to: ${{ github.ref == 'refs/heads/master' && 'type=gha,scope=gigaam,mode=max' || '' }}
+
+      # The real model on this runner's CPU, with no network: what DuoWave and
+      # Hermes rely on (§4).
+      - name: Smoke test
+        run: stacks/gigaam/test/smoke.sh "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+
       - name: Login to GHCR
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/master'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: stacks/gigaam
-          platforms: linux/amd64
-          load: ${{ github.event_name == 'pull_request' }}
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
-          cache-from: type=gha,scope=gigaam
-          cache-to: type=gha,scope=gigaam,mode=max
-
-      # The real model on this runner's CPU, with no network: what DuoWave and
-      # Hermes rely on (§4).
-      - name: Smoke test
-        if: github.event_name == 'pull_request'
-        run: stacks/gigaam/test/smoke.sh "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+      - name: Push the tested image
+        if: github.ref == 'refs/heads/master'
+        run: docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
 ```
 
 - [ ] **Step 2: Wire it into `ci.yml`**
@@ -430,8 +437,9 @@ git add .github/workflows/gigaam-image.yml .github/workflows/ci.yml
 git commit -q -F - <<'EOF'
 ci(gigaam): build the cortiq image and smoke-test it on pull requests
 
-Tagged with the cortiq version from the Dockerfile; pull requests build
-and run the smoke test on the runner's CPU, master pushes to ghcr.io.
+Tagged with the cortiq version from the Dockerfile. Every run builds and
+smoke-tests the image on the runner's CPU; only master pushes, after the
+test.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
@@ -538,7 +546,7 @@ Design: `docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md`. Plan: `
 - GigaAM v4 RNN-T packed in the build from Sber's `ai-sage/GigaAM-v4` at commit `180301a1`, every file checked against a pinned sum. The packed 8-bit file is byte for byte the one cortiq's author publishes (`caf9653d…`);
 - ffmpeg for Hermes's OGG voice notes; non-root; `cortiq serve` on 0.0.0.0:8770. 885 MB, against 4.5 GB for the GPU image.
 
-**CI** (`gigaam-image.yml`, called from `ci.yml`): pull requests build and run `stacks/gigaam/test/smoke.sh` with the real model on the runner's CPU and no network: `/v1/models` lists `gigaam-v4-rnnt`, exact Russian text, OGG input, word timings, cutting of a 62 s file, and the model locked in memory. Master pushes.
+**CI** (`gigaam-image.yml`, called from `ci.yml`): pull requests build and run `stacks/gigaam/test/smoke.sh` with the real model on the runner's CPU and no network: `/v1/models` lists `gigaam-v4-rnnt`, exact Russian text, OGG input, word timings, cutting of a 62 s file, and the model locked in memory. Master runs the same test and pushes only after it passes (pull requests may merge without being up to date).
 
 **Renovate** tracks `infosave2007/cmf` releases for `ARG CORTIQ_VERSION` and its `CORTIQ_SHA256`, taking a release once it is a week old.
 
@@ -826,12 +834,11 @@ with:
           fi
           echo "tag=${version}" >> "$GITHUB_OUTPUT"
 ```
-and in its header replace `# Dockerfile — derived, never hand-written. Renovate bumps that ARG` /
-`# (customManagers in renovate.json). PRs build and run` with:
+and in its header replace `# bumps that ARG and CORTIQ_SHA256 (customManagers in renovate.json).` with:
 ```yaml
-# Dockerfile — derived, never hand-written. Renovate bumps that ARG and the
-# tag in stacks/gigaam.yaml in one pull request (customManagers in
-# renovate.json); the build fails if the two disagree. PRs build and run
+# bumps that ARG and CORTIQ_SHA256, and the tag in stacks/gigaam.yaml, in one
+# pull request (customManagers in renovate.json); the build fails if the stack
+# runs another tag.
 ```
 
 - [ ] **Step 2: Renovate's stack half and the tag-lookup rule**

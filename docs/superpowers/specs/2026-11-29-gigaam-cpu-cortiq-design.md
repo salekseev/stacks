@@ -108,11 +108,11 @@ makes `/v1/models` list `gigaam-v4-rnnt` (cortiq takes the id from the file name
 
 `.github/workflows/gigaam-image.yml`, on the pattern of `codex-lb-image.yml`:
 
-- **Triggers:** push to master on `stacks/gigaam/**`, `stacks/gigaam.yaml` or the workflow itself; `workflow_call` from
+- **Triggers:** push to master on `stacks/gigaam/**` or the workflow itself (a change to `stacks/gigaam.yaml` alone has nothing to build); `workflow_call` from
   `ci.yml` for pull requests (a `gigaam` output in `changes`, a calling job, listed in `ci.needs`); `workflow_dispatch`.
 - **Tag:** read from `ARG CORTIQ_VERSION` in the Dockerfile, without its `v`. From PR B on, the build fails unless `stacks/gigaam.yaml`
   runs `ghcr.io/salekseev/gigaam-cortiq:<that version>`.
-- **PRs** build and load the image and run the smoke test; **master** builds and pushes.
+- **Every run** builds and loads the image and runs the smoke test; **only master** pushes, after the test. Pull requests may merge without being up to date, so master's tree can be a combination no pull request ran. Pull requests do not write the build cache (only they could read it), and a manual run on another branch does not push.
 
 The smoke test runs the image on the runner's CPU with `--network none`, `CMF_GPU=0`, `CMF_MLOCK=1` and
 `--ulimit memlock=-1:-1`, and fails unless:
@@ -257,6 +257,7 @@ and Hermes keep their URL.
 | No `language` in cortiq's `verbose_json` | DuoWave uses the language it asked for (§5.2) |
 | A newer `ubuntu-latest` at upstream raises the binary's glibc again | The smoke test runs the binary on every bump; move the base image to match |
 | cortiq handles no SIGTERM; as PID 1 it ignores `docker stop` (10.2 s, then a kill) | `init: true` in the stack (§5.1) |
+| A cortiq bump's merge redeploys the stack (Portainer, ~15 s) before CI has pushed the new tag (~5–10 min) | The pull fails and the running container stays; codex-lb, hermes and nod share this. Check the first bump's redeploy (§8) and redeploy by hand if Portainer does not retry |
 
 ## 11. Rejected alternatives
 
