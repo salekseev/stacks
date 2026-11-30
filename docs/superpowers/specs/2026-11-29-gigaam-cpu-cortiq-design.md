@@ -78,9 +78,9 @@ LibriSpeech.
 
 **Build stage** (`ubuntu:26.04`, plus curl and ca-certificates):
 
-1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` from the release `v${CORTIQ_VERSION}` (`ARG CORTIQ_VERSION=0.9.21`)
+1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` from the release `v${CORTIQ_VERSION}` (`ARG CORTIQ_VERSION=v0.9.21`, the release tag)
    and check it against `ARG CORTIQ_SHA256` (`332e46c6…`, GitHub's own digest of the asset), then unpack the binary.
-   The pin is the check: release assets can be replaced, and the `.sha256` published beside the tarball with it.
+   The pin is the check: release assets can be replaced, and so can the `.sha256` published beside the tarball.
    Sber's files (step 2) come first in the Dockerfile, so a cortiq bump keeps their ~490 MB layer cached.
 2. Download Sber's six files from `https://huggingface.co/ai-sage/GigaAM-v4/resolve/${GIGAAM_HF_COMMIT}/`
    (`ARG GIGAAM_HF_COMMIT=180301a192bb45bc2b2ca122e0d4aab24ffe7a96`) and check them against sums in the Dockerfile:
@@ -102,7 +102,7 @@ LibriSpeech.
 non-root user, and `ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0", "--port", "8770"]`. The bind address is pinned: cortiq's default host is 0.0.0.0, but loopback for some file kinds, and a loopback default would cut the clients off while the smoke test (which calls from inside the container) still passed. The file name
 makes `/v1/models` list `gigaam-v4-rnnt` (cortiq takes the id from the file name: the trial's
 `GigaAM-v4-rnnt-q8_2f.cmf` was listed as `GigaAM-v4-rnnt-q8_2f`). The image is
-885 MB: the base 102 MB, curl and ffmpeg 449 MB (mostly ffmpeg's hard dependencies: SDL, Mesa, LLVM), the binary 74 MB and the model 260 MB, against 4.5 GB for the GPU image. It carries its own OCI labels (title, source, licenses, version).
+885 MB: the base 102 MB, curl and ffmpeg 449 MB (mostly ffmpeg's hard dependencies: SDL, Mesa, LLVM), the binary 74 MB and the model 260 MB, against 4.5 GB for the GPU image. It carries its own OCI labels (title, description, source, version).
 
 ## 4. Workflow and smoke test
 
@@ -110,7 +110,7 @@ makes `/v1/models` list `gigaam-v4-rnnt` (cortiq takes the id from the file name
 
 - **Triggers:** push to master on `stacks/gigaam/**`, `stacks/gigaam.yaml` or the workflow itself; `workflow_call` from
   `ci.yml` for pull requests (a `gigaam` output in `changes`, a calling job, listed in `ci.needs`); `workflow_dispatch`.
-- **Tag:** read from `ARG CORTIQ_VERSION` in the Dockerfile. From PR B on, the build fails unless `stacks/gigaam.yaml`
+- **Tag:** read from `ARG CORTIQ_VERSION` in the Dockerfile, without its `v`. From PR B on, the build fails unless `stacks/gigaam.yaml`
   runs `ghcr.io/salekseev/gigaam-cortiq:<that version>`.
 - **PRs** build and load the image and run the smoke test; **master** builds and pushes.
 
@@ -171,12 +171,13 @@ and `stacks/hermes.yaml` are updated: recognition is on the CPU, a 4 s command t
 
 ### 5.3 Renovate
 
-- One custom manager, `depName` `infosave2007/cmf`, datasource `github-release-attachments`, `extractVersionTemplate`
-  `^v(?<version>.*)$`, matching `ARG CORTIQ_VERSION=` with `ARG CORTIQ_SHA256=` on the next line in
-  `stacks/gigaam/Dockerfile` (the datasource finds the asset by its current digest and gives the new release's) and
-  the tag in `stacks/gigaam.yaml`, so one PR moves all three. PR A adds the Dockerfile half; PR B adds the stack half.
+- One custom manager, `depName` `infosave2007/cmf`, datasource `github-release-attachments`, matching
+  `ARG CORTIQ_VERSION=v…` (the release tag: the datasource looks releases up by tag name) with `ARG CORTIQ_SHA256=` on
+  the next line in `stacks/gigaam/Dockerfile` (it finds the asset by its current digest and gives the new release's),
+  and the tag without the `v` in `stacks/gigaam.yaml`, so one PR moves all three. PR A adds the Dockerfile half; PR B
+  adds the stack half.
 - A package rule for it: `minimumReleaseAge: "7 days"`. Upstream releases every day or two; the repo's Monday schedule
-  already limits PRs to one a week.
+  already limits PRs to one a week. It accepts only plain `vX.Y.Z` tags.
 - The rule that makes each new `ghcr.io/salekseev/gigaam-server` tag a reviewed PR is replaced by one disabling docker
   tag lookups for `ghcr.io/salekseev/gigaam-cortiq` (a tag exists only after the bump is merged), as for codex-lb and
   nod.

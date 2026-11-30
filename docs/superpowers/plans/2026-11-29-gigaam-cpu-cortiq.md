@@ -208,15 +208,16 @@ EOF
 # behind an OpenAI-compatible POST /v1/audio/transcriptions on port 8770.
 # Design: docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §3
 #
-# The binary is upstream's prebuilt Linux release, pinned by its SHA-256: release assets can be replaced, and the
-# .sha256 published beside them with them. Renovate updates CORTIQ_VERSION and CORTIQ_SHA256 together. The model is
-# packed here from Sber's own checkpoint (ai-sage/GigaAM-v4) at a pinned commit, 8-bit (q8_2f); cortiq 0.9.21 packs
-# it into exactly the file its author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below
-# updated. The base is Ubuntu 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
+# The binary is upstream's prebuilt Linux release, pinned by its SHA-256: release assets can be replaced, and so can
+# the .sha256 published beside them. CORTIQ_VERSION is the release tag (v…); Renovate updates it and CORTIQ_SHA256
+# together, and the image is tagged with the version without the v. The model is packed here from Sber's own
+# checkpoint (ai-sage/GigaAM-v4) at a pinned commit, 8-bit (q8_2f); cortiq 0.9.21 packs it into exactly the file its
+# author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below updated. The base is Ubuntu
+# 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
 #
 # Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>.
 
-ARG CORTIQ_VERSION=0.9.21
+ARG CORTIQ_VERSION=v0.9.21
 ARG CORTIQ_SHA256=332e46c6d634ac325b50d1982fbe485ed119f292d8fc70e0c0d1999a1b2d6187
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS build
@@ -243,7 +244,7 @@ ARG CORTIQ_VERSION
 ARG CORTIQ_SHA256
 WORKDIR /build
 RUN set -eu; \
-    curl -fsSLO "https://github.com/infosave2007/cmf/releases/download/v${CORTIQ_VERSION}/cortiq-x86_64-unknown-linux-gnu.tar.gz"; \
+    curl -fsSLO "https://github.com/infosave2007/cmf/releases/download/${CORTIQ_VERSION}/cortiq-x86_64-unknown-linux-gnu.tar.gz"; \
     echo "${CORTIQ_SHA256}  cortiq-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -; \
     tar --no-same-owner -xzf cortiq-x86_64-unknown-linux-gnu.tar.gz cortiq; \
     ./cortiq --version
@@ -261,7 +262,6 @@ ARG CORTIQ_VERSION
 LABEL org.opencontainers.image.title="gigaam-cortiq" \
       org.opencontainers.image.description="GigaAM v4 speech recognition on the CPU with cortiq, behind an OpenAI-compatible /v1/audio/transcriptions" \
       org.opencontainers.image.source="https://github.com/salekseev/stacks" \
-      org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
       org.opencontainers.image.version="${CORTIQ_VERSION}"
 USER cortiq
 EXPOSE 8770
@@ -319,7 +319,7 @@ EOF
 # prebuilt release binary plus GigaAM v4 packed from Sber's checkpoint
 # (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §3-4).
 #
-# Tag contract: the cortiq version, read from ARG CORTIQ_VERSION in the
+# Tag contract: the cortiq version, read from ARG CORTIQ_VERSION (the release tag, v…) in the
 # Dockerfile — derived, never hand-written. Renovate bumps that ARG
 # (customManagers in renovate.json). PRs build and run
 # stacks/gigaam/test/smoke.sh with the real model on the runner's CPU (no
@@ -358,7 +358,7 @@ jobs:
       - name: Image coordinates (tag = cortiq version)
         id: meta
         run: |
-          version=$(sed -nE 's#^ARG CORTIQ_VERSION=([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
+          version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
           test -n "$version"
           echo "tag=${version}" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${{ github.repository_owner }}/gigaam-cortiq" >> "$GITHUB_OUTPUT"
@@ -459,10 +459,9 @@ with:
       "customType": "regex",
       "description": "the gigaam image is cortiq's release binary (stacks/gigaam/Dockerfile), pinned by version and SHA-256 (release assets can be replaced) and tagged with the version; the two ARGs there and the image tag in stacks/gigaam.yaml move in one PR (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/"],
-      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>v[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
       "depNameTemplate": "infosave2007/cmf",
-      "datasourceTemplate": "github-release-attachments",
-      "extractVersionTemplate": "^v(?<version>.+)$"
+      "datasourceTemplate": "github-release-attachments"
     }
   ],
   "packageRules": [
@@ -491,8 +490,9 @@ with:
       ]
     },
     {
-      "description": "cortiq (infosave2007/cmf) releases every day or two from one maintainer: take a release only once it is a week old; the smoke test in .github/workflows/gigaam-image.yml gates each bump (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
+      "description": "cortiq (infosave2007/cmf) releases every day or two from one maintainer: take a release only once it is a week old; the smoke test in .github/workflows/gigaam-image.yml gates each bump (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3). Only plain vX.Y.Z release tags.",
       "matchDepNames": ["infosave2007/cmf"],
+      "allowedVersions": "/^v\\d+\\.\\d+\\.\\d+$/",
       "minimumReleaseAge": "7 days"
     }
   ],
@@ -503,8 +503,10 @@ with:
 ```bash
 jq -e '.customManagers[-1].depNameTemplate == "infosave2007/cmf" and .customManagers[-1].datasourceTemplate == "github-release-attachments" and .packageRules[-1].minimumReleaseAge == "7 days"' renovate.json
 npx --yes --package renovate -- renovate-config-validator renovate.json 2>&1 | tail -2
+RENOVATE_GITHUB_COM_TOKEN="$(gh auth token)" LOG_LEVEL=debug npx --yes --package renovate -- renovate --platform=local --dry-run=lookup 2>&1 \
+  | tee /tmp/claude-scripts/cmf/renovate-lookup.log | grep -E 'infosave2007/cmf|lookupUpdates error' | head -20
 ```
-Expected: `true`; the validator ends with `Config validated successfully`.
+Expected: `true`; the validator ends with `Config validated successfully`; the lookup log shows the infosave2007/cmf dependency in stacks/gigaam/Dockerfile with currentValue v0.9.21 and its currentDigest, and no "lookupUpdates error" for it (an update is proposed only for a release at least 7 days old).
 
 - [ ] **Step 4: Commit**
 
@@ -810,13 +812,13 @@ EOF
 
 In `.github/workflows/gigaam-image.yml`, replace:
 ```yaml
-          version=$(sed -nE 's#^ARG CORTIQ_VERSION=([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
+          version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
           test -n "$version"
           echo "tag=${version}" >> "$GITHUB_OUTPUT"
 ```
 with:
 ```yaml
-          version=$(sed -nE 's#^ARG CORTIQ_VERSION=([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
+          version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
           test -n "$version"
           if ! grep -qF "image: ghcr.io/salekseev/gigaam-cortiq:${version}" stacks/gigaam.yaml; then
             echo "::error::stacks/gigaam.yaml must run ghcr.io/salekseev/gigaam-cortiq:${version}, the tag this build publishes"
@@ -837,12 +839,12 @@ and in its header replace `# Dockerfile — derived, never hand-written. Renovat
 In `renovate.json`, in the `infosave2007/cmf` manager, replace:
 ```json
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/"],
-      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>v[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
 ```
 with:
 ```json
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/", "/^stacks/gigaam\\.yaml$/"],
-      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})", "image: ghcr\\.io/salekseev/gigaam-cortiq:(?<currentValue>[0-9][0-9.]*)"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>v[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})", "image: ghcr\\.io/salekseev/gigaam-cortiq:(?<currentValue>[0-9][0-9.]*)"],
 ```
 Then replace the whole GigaAM server rule:
 ```json
@@ -873,7 +875,7 @@ with:
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -color .github/workflows/gigaam-image.yml
 jq -e '(.customManagers[-1].matchStrings | length) == 2 and ([.packageRules[] | .matchPackageNames // [] | .[]] | index("ghcr.io/salekseev/gigaam-server") == null)' renovate.json
 npx --yes --package renovate -- renovate-config-validator renovate.json 2>&1 | tail -2
-version=$(sed -nE 's#^ARG CORTIQ_VERSION=([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile); grep -F "image: ghcr.io/salekseev/gigaam-cortiq:${version}" stacks/gigaam.yaml
+version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile); grep -F "image: ghcr.io/salekseev/gigaam-cortiq:${version}" stacks/gigaam.yaml
 ```
 Expected: no actionlint output; `true`; `Config validated successfully`; the image line.
 
