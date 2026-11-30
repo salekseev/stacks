@@ -78,7 +78,7 @@ LibriSpeech.
 
 **Build stage** (`ubuntu:26.04`, plus curl and ca-certificates):
 
-1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` from the release `v${CORTIQ_VERSION}` (`ARG CORTIQ_VERSION=v0.9.21`, the release tag)
+1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` from the release `${CORTIQ_VERSION}` (`ARG CORTIQ_VERSION=v0.9.21`, the release tag)
    and check it against `ARG CORTIQ_SHA256` (`332e46c6…`, GitHub's own digest of the asset), then unpack the binary.
    The pin is the check: release assets can be replaced, and so can the `.sha256` published beside the tarball.
    Sber's files (step 2) come first in the Dockerfile, so a cortiq bump keeps their ~490 MB layer cached.

@@ -215,7 +215,7 @@ EOF
 # author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below updated. The base is Ubuntu
 # 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
 #
-# Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>.
+# Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION without the v>.
 
 ARG CORTIQ_VERSION=v0.9.21
 ARG CORTIQ_SHA256=332e46c6d634ac325b50d1982fbe485ed119f292d8fc70e0c0d1999a1b2d6187
@@ -504,7 +504,7 @@ with:
 jq -e '.customManagers[-1].depNameTemplate == "infosave2007/cmf" and .customManagers[-1].datasourceTemplate == "github-release-attachments" and .packageRules[-1].minimumReleaseAge == "7 days"' renovate.json
 npx --yes --package renovate -- renovate-config-validator renovate.json 2>&1 | tail -2
 RENOVATE_GITHUB_COM_TOKEN="$(gh auth token)" LOG_LEVEL=debug npx --yes --package renovate -- renovate --platform=local --dry-run=lookup 2>&1 \
-  | tee /tmp/claude-scripts/cmf/renovate-lookup.log | grep -E 'infosave2007/cmf|lookupUpdates error' | head -20
+  | tee /tmp/claude-scripts/cmf/renovate-lookup.log | grep -E -A15 'infosave2007/cmf|lookupUpdates error' | head -60
 ```
 Expected: `true`; the validator ends with `Config validated successfully`; the lookup log shows the infosave2007/cmf dependency in stacks/gigaam/Dockerfile with currentValue v0.9.21 and its currentDigest, and no "lookupUpdates error" for it (an update is proposed only for a release at least 7 days old).
 
@@ -820,7 +820,7 @@ with:
 ```yaml
           version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile)
           test -n "$version"
-          if ! grep -qF "image: ghcr.io/salekseev/gigaam-cortiq:${version}" stacks/gigaam.yaml; then
+          if ! grep -qE "^ +image: ghcr\.io/salekseev/gigaam-cortiq:${version//./\\.}\$" stacks/gigaam.yaml; then
             echo "::error::stacks/gigaam.yaml must run ghcr.io/salekseev/gigaam-cortiq:${version}, the tag this build publishes"
             exit 1
           fi
@@ -875,7 +875,7 @@ with:
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -color .github/workflows/gigaam-image.yml
 jq -e '(.customManagers[-1].matchStrings | length) == 2 and ([.packageRules[] | .matchPackageNames // [] | .[]] | index("ghcr.io/salekseev/gigaam-server") == null)' renovate.json
 npx --yes --package renovate -- renovate-config-validator renovate.json 2>&1 | tail -2
-version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile); grep -F "image: ghcr.io/salekseev/gigaam-cortiq:${version}" stacks/gigaam.yaml
+version=$(sed -nE 's#^ARG CORTIQ_VERSION=v([0-9][0-9.]*)$#\1#p' stacks/gigaam/Dockerfile); grep -E "^ +image: ghcr\.io/salekseev/gigaam-cortiq:${version//./\\.}\$" stacks/gigaam.yaml
 ```
 Expected: no actionlint output; `true`; `Config validated successfully`; the image line.
 

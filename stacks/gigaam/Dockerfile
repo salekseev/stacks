@@ -9,7 +9,7 @@
 # author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below updated. The base is Ubuntu
 # 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
 #
-# Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>.
+# Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION without the v>.
 
 ARG CORTIQ_VERSION=v0.9.21
 ARG CORTIQ_SHA256=332e46c6d634ac325b50d1982fbe485ed119f292d8fc70e0c0d1999a1b2d6187
