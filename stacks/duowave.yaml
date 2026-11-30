@@ -28,11 +28,11 @@
 # Design: docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md
 #
 # Hearing is the shared GigaAM v4 server, gigaam-server (stacks/gigaam.yaml), on
-# silverstone's GPU; Hermes uses it too. The gateway reaches it on
+# silverstone's CPU; Hermes uses it too. The gateway reaches it on
 # shared-services and sends each utterance as a 16 kHz WAV. It serves one model,
 # gigaam-v4-rnnt, which hears Russian and English, and takes one request at a
-# time: a 4 s command takes 0.15 s, and a two-minute voice note ahead of it
-# costs it about 2.5 s more (measured 2026-11-29), inside DuoWave's 8 s ASR
+# time: a 4 s command takes about 0.2 s, and a two-minute voice note ahead of it
+# costs it about 4.5 s more (measured 2026-11-29), inside DuoWave's 8 s ASR
 # timeout.
 # Until this change the stack ran its own recognizer (service asr, upstream's
 # asr-cuda image); git history has it, for going back.

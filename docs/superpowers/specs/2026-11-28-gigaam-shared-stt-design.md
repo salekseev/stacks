@@ -2,6 +2,8 @@
 
 - **Date:** 2026-11-28
 - **Status:** Design approved 2026-11-28 (brainstormed section by section); written spec awaiting review.
+- **Superseded (the server):** by `2026-11-29-gigaam-cpu-cortiq-design.md` from 2026-11-29: cortiq on the CPU. The
+  clients, URL and model name of this design are unchanged.
 - **Stack files:** `stacks/gigaam.yaml` (new), `stacks/duowave.yaml` and `stacks/hermes.yaml` (changed); a new fork
   `salekseev/docker-gigaam-server` with its own `vendor` workflow
 - **Author:** brainstormed with Claude Code
@@ -287,6 +289,9 @@ Rollback: DuoWave by reverting PR B (its `asr` service returns as it was); the s
 - **The CPU:** about 5× slower (222 ms against 42 ms for a 4 s command), which also makes requests wait longer behind
   each other.
 - **A recognizer per agent:** two copies of the model on the card or in RAM for no gain.
+- **Weighed on 2026-11-29, after this design shipped:** GigaAM's Triton example, Triton's OpenAI frontend, Whisper on
+  TensorRT-LLM, Triton's vLLM backend and cortiq on the GPU, all rejected; and cortiq on the CPU, which replaced this
+  server. See `2026-11-29-gigaam-cpu-cortiq-design.md` §2 and §11.
 
 ## 11. Out of scope
 
