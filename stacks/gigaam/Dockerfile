@@ -11,8 +11,8 @@
 #
 # Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION without the v>.
 
-ARG CORTIQ_VERSION=v0.9.21
-ARG CORTIQ_SHA256=332e46c6d634ac325b50d1982fbe485ed119f292d8fc70e0c0d1999a1b2d6187
+ARG CORTIQ_VERSION=v0.9.22
+ARG CORTIQ_SHA256=eeb05088511b9cc3be9dd826c2454a10b67c6a996c872e0dadc8f75c7f2017c3
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS build
 RUN apt-get update \
