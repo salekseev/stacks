@@ -181,6 +181,8 @@ and `stacks/hermes.yaml` are updated: recognition is on the CPU, a 4 s command t
 - The rule that makes each new `ghcr.io/salekseev/gigaam-server` tag a reviewed PR is replaced by one disabling docker
   tag lookups for `ghcr.io/salekseev/gigaam-cortiq` (a tag exists only after the bump is merged), as for codex-lb and
   nod.
+- The tag is mutable, as for the repo's other images: a base-image digest bump, a `GIGAAM_HF_COMMIT` bump or a change to the smoke test rebuilds and re-pushes the same `<version>` tag. The running container keeps its image until the stack redeploys, and reverting such a change does not bring the earlier image back (its inputs are pinned, so a rebuild comes close).
+- For a bump, Renovate reads the new digest from upstream's `.sha256` (replaceable, like the tarball); its PR carries a note to check that digest against GitHub's own digest of the asset.
 - `GIGAAM_HF_COMMIT` is bumped by hand.
 
 ## 6. Card budget
@@ -199,8 +201,8 @@ precision, is the next spec's question.
 
 ## 7. Rollout
 
-**PR A — the image.** `stacks/gigaam/` (Dockerfile, `test/ru.wav`, `test/en.wav`), `gigaam-image.yml` without the stack
-tag check, the `ci.yml` wiring, and the Dockerfile half of the Renovate manager. Merging publishes
+**PR A — the image.** `stacks/gigaam/` (Dockerfile, `test/smoke.sh`, `test/ru.wav`, `test/en.wav`), `gigaam-image.yml` without the stack
+tag check, the `ci.yml` wiring, and the Dockerfile half of the Renovate manager with its age rule. Merging publishes
 `gigaam-cortiq:0.9.21`; the stack still runs the GPU server. Portainer redeploys about 15 s after a merge, so the image
 must exist before any stack points at it.
 
@@ -220,7 +222,7 @@ Of the settings that pass, PR B takes the one with the fewest threads whose 4 s 
 If no setting passes, stop and report; the GPU server stays.
 
 **PR B — the switch.** `stacks/gigaam.yaml` (§5.1), the workflow's tag check, the stack half of the Renovate manager,
-the package rules, the `duowave.yaml` and `hermes.yaml` comments, and in `2026-11-28-gigaam-shared-stt-design.md` a
+the rule turning off tag lookups of `gigaam-cortiq` (replacing the `gigaam-server` rule), the `duowave.yaml` and `hermes.yaml` comments, and in `2026-11-28-gigaam-shared-stt-design.md` a
 "superseded by" line plus §11's alternatives added to its §10. Merging redeploys `gigaam-server` on the CPU; DuoWave
 and Hermes keep their URL.
 
@@ -240,7 +242,7 @@ and Hermes keep their URL.
 - **When PR B is merged:** disable the `vendor` workflow of the fork `salekseev/docker-gigaam-server`. The fork stays as
   the head of EvilFreelancer/docker-gigaam-server#6, which stays open.
 - **A week after:** delete `/mnt/spool/apps/data/gigaam/models` and the GPU images on silverstone.
-- **After the measurement gate:** delete the trial's leftovers: the `cmf-trial` images here and on silverstone,
+- **After §8's checks:** delete the trial's leftovers: the `cmf-trial` images here and on silverstone,
   `/tmp/cmf-trial` and `/tmp/gigaam-check` on silverstone.
 
 ## 10. Risks

@@ -11,7 +11,7 @@ model on the runner's CPU. PR A publishes the image; a measurement on silverston
 `stacks/gigaam.yaml` at it. Portainer redeploys the stack on merge; the clients change nothing.
 
 **Tech Stack:** Docker (multi-stage, `ubuntu:26.04`), cortiq 0.9.21 (`infosave2007/cmf`), GitHub Actions
-(`docker/build-push-action`), Renovate (regex custom manager, `github-releases`), bash + jq + curl + ffmpeg for tests.
+(`docker/build-push-action`), Renovate (regex custom manager, `github-release-attachments`), bash + jq + curl + ffmpeg for tests.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md`. Section numbers (§) below refer to it.
 
@@ -43,7 +43,7 @@ model on the runner's CPU. PR A publishes the image; a measurement on silverston
 | `stacks/gigaam/Dockerfile` | create (PR A) | Fetch and check the cortiq binary; fetch, check and pack Sber's checkpoint; the runtime image |
 | `stacks/gigaam/test/smoke.sh` | create (PR A) | Run an image on the CPU, no network; assert what DuoWave and Hermes rely on (§4) |
 | `stacks/gigaam/test/ru.wav`, `en.wav` | create (PR A) | The synthesized test clips (from silverstone's `/tmp/gigaam-check/`) |
-| `.github/workflows/gigaam-image.yml` | create (PR A), modify (PR B) | Build; smoke test on PRs; push on master; from PR B, fail unless the stack runs the tag |
+| `.github/workflows/gigaam-image.yml` | create (PR A), modify (PR B) | Build and smoke-test every run; push from master after the test; from PR B, fail unless the stack runs the tag |
 | `.github/workflows/ci.yml` | modify (PR A) | Call the gigaam workflow when its paths change |
 | `renovate.json` | modify (PR A, PR B) | Track `infosave2007/cmf` releases; age rule; turn off tag lookups of our own image |
 | `stacks/gigaam.yaml` | modify (PR B) | Run the new image on the CPU |
@@ -271,7 +271,7 @@ ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0"
 - [ ] **Step 2: Build it**
 
 ```bash
-docker build --progress=plain -t gigaam-cortiq:test stacks/gigaam 2>&1 | tee /tmp/claude-scripts/cmf/pra-build.log | grep -E 'OK$|cortiq 0|gigaam-v4-rnnt.cmf|ERROR' 
+docker build --progress=plain -t gigaam-cortiq:test stacks/gigaam 2>&1 | tee /tmp/claude-scripts/cmf/pra-build.log | grep -E 'OK$|cortiq 0|gigaam-v4-rnnt.cmf|ERROR'
 docker image ls gigaam-cortiq:test --format '{{.Size}}'
 ```
 Expected: six `: OK` lines for Sber's files, then `cortiq-x86_64-unknown-linux-gnu.tar.gz: OK`, `cortiq 0.9.21`, and
@@ -297,7 +297,7 @@ git add stacks/gigaam/Dockerfile
 git commit -q -F - <<'EOF'
 feat(gigaam): image of GigaAM v4 on cortiq for the CPU
 
-cortiq's prebuilt 0.9.21 release, checked against its published sum,
+cortiq's prebuilt 0.9.21 release, pinned by its SHA-256,
 and GigaAM v4 RNN-T packed in the build from Sber's ai-sage/GigaAM-v4 at
 a pinned commit (8-bit, the punctuated head). The packed file is the one
 cortiq's author publishes, byte for byte.
@@ -465,7 +465,7 @@ with:
     },
     {
       "customType": "regex",
-      "description": "the gigaam image is cortiq's release binary (stacks/gigaam/Dockerfile), pinned by version and SHA-256 (release assets can be replaced) and tagged with the version; the two ARGs there and the image tag in stacks/gigaam.yaml move in one PR (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
+      "description": "the gigaam image is cortiq's release binary (stacks/gigaam/Dockerfile), pinned by version and SHA-256 (release assets can be replaced) and tagged with the version; the two ARGs there (and, from the switch to the image, its tag in stacks/gigaam.yaml) move in one PR (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/"],
       "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>v[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
       "depNameTemplate": "infosave2007/cmf",
@@ -501,7 +501,8 @@ with:
       "description": "cortiq (infosave2007/cmf) releases every day or two from one maintainer: take a release only once it is a week old; the smoke test in .github/workflows/gigaam-image.yml gates each bump (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3). Only plain vX.Y.Z release tags.",
       "matchDepNames": ["infosave2007/cmf"],
       "allowedVersions": "/^v\\d+\\.\\d+\\.\\d+$/",
-      "minimumReleaseAge": "7 days"
+      "minimumReleaseAge": "7 days",
+      "prBodyNotes": ["Renovate read the new CORTIQ_SHA256 from upstream's .sha256, which can be replaced: check it against GitHub's own digest of the asset, `gh api repos/infosave2007/cmf/releases/tags/{{{newValue}}} --jq '.assets[] | select(.name == \"cortiq-x86_64-unknown-linux-gnu.tar.gz\").digest'`."]
     }
   ],
 ```
@@ -563,7 +564,7 @@ Then `link_pull_request` with the URL, and `watch_pull_request` on it.
 
 When the watch reports, read the `gigaam / build` job's smoke-test step. Expected: the same lines as Task 3, Step 3,
 ending `smoke test passed: ghcr.io/salekseev/gigaam-cortiq:0.9.21`, and `ci` green. If the smoke test fails on the
-runner but passed locally, read its log (`ci_logs`), fix, push, and watch again.
+runner but passed locally, read its log (`ci_logs`), fix, push, and watch again. Touching `ci.yml` makes `changes` call every image workflow (nod, codex-lb, both hermes images, gigaam), so an unrelated image's build can turn `ci` red; read which job failed before changing anything here. Until PR B, a pull request that touches only `stacks/gigaam.yaml` (a `gigaam-server` bump) also runs the cortiq build and smoke test.
 
 - [ ] **Step 3 `[USER]`: Merge PR A**
 
@@ -701,7 +702,7 @@ python3 /tmp/claude-scripts/cmf/gate_eval.py /tmp/claude-scripts/cmf/gate /tmp/c
   | tee /tmp/claude-scripts/cmf/gate-result.txt
 ```
 Expected: three `threads=…` lines and a `CHOICE:` line. If it prints `GATE FAILED`, stop: report the three lines to the
-user and do not start Part C.
+user and do not start Part C. Ask the user whether to keep PR A on master (Renovate keeps opening weekly cortiq bumps, each with a CI build, for an image nothing runs) or revert it.
 
 Record for Part C: the choice, the chosen setting's 4 s median (rounded to 0.05 s) and its 124 s maximum (rounded to
 0.5 s). Tasks 9 and 11 use them.
@@ -986,7 +987,7 @@ Second of two PRs: `gigaam-server` now runs `ghcr.io/salekseev/gigaam-cortiq:0.9
 
 Design: `docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md` §5-§9.
 
-**Measured on silverstone with this image** (<date>, CMF_THREADS <choice>; spec §7's limits in brackets):
+**Measured on silverstone with this image** (<date>, CMF_THREADS <choice>; spec §7's limits: 4 s median ≤ 0.30 s, 124 s ≤ 6 s, the 14 transcripts identical, peak RAM ≤ 600 MiB):
 <paste the three lines and the CHOICE line of /tmp/claude-scripts/cmf/gate-result.txt>
 
 **Changes**
@@ -1000,7 +1001,7 @@ Design: `docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md` §5-§9.
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 EOF
 ```
-Fill the three `<…>` placeholders in `/tmp/claude-scripts/cmf/pr-b.md` from PR A's number, today's date and
+Fill the four `<…>` placeholders in `/tmp/claude-scripts/cmf/pr-b.md` from PR A's number, today's date and
 `gate-result.txt` (real values only), then:
 ```bash
 grep -n '<' /tmp/claude-scripts/cmf/pr-b.md || echo "no placeholders left"
@@ -1096,7 +1097,7 @@ ssh -o ConnectTimeout=8 silverstone.local 'sudo -n docker image rm cmf-trial:0.9
 ```
 Expected: the images untagged and deleted; `ls` reports both directories missing.
 
-### Task 17: A week later (on or after 2026-12-07)
+### Task 17: A week after PR B is merged
 
 - [ ] **Step 1 `[USER]`: Confirm the GPU server is not coming back**
 
