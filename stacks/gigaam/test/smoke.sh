@@ -28,7 +28,7 @@ transcribe() {  # <file in the container> [more curl arguments]; prints the body
   ctr curl -sS --fail-with-body --max-time 120 -F "file=@$file" -F model=gigaam-v4-rnnt "$@" "$api/audio/transcriptions"
 }
 
-docker run -d --name "$name" --network none --ulimit memlock=-1:-1 \
+docker run -d --pull=never --name "$name" --network none --ulimit memlock=-1:-1 \
   -e CMF_GPU=0 -e CMF_MLOCK=1 -v "$here:/test:ro" "$image" >/dev/null
 
 # 1. Ready, and one model, named for the file.
