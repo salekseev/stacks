@@ -76,7 +76,7 @@ LibriSpeech.
 
 `ghcr.io/salekseev/gigaam-cortiq:<cortiq version>`, first `0.9.21`, from `stacks/gigaam/Dockerfile`.
 
-**Build stage** (`ubuntu:24.04`, plus curl and ca-certificates):
+**Build stage** (`ubuntu:26.04`, plus curl and ca-certificates):
 
 1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256` from the release `v${CORTIQ_VERSION}`
    (`ARG CORTIQ_VERSION=0.9.21`), check one against the other, unpack the binary.
@@ -95,7 +95,7 @@ LibriSpeech.
 3. `cortiq convert --model <dir> --output gigaam-v4-rnnt.cmf --quant q8_2f`. The output's hash is printed, not
    pinned: a new cortiq may pack differently, and the smoke test (§4) judges the result.
 
-**Final stage** (`ubuntu:24.04`, the release's build host, so its glibc and libstdc++ match): ffmpeg and curl
+**Final stage** (`ubuntu:26.04`, the release's build host: upstream builds on GitHub's `ubuntu-latest`, now 26.04, and the binary needs its glibc 2.43): ffmpeg and curl
 (`--no-install-recommends`), the binary at `/usr/local/bin/cortiq`, the model at `/models/gigaam-v4-rnnt.cmf`, a
 non-root user, and `ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0", "--port", "8770"]`. The bind address is pinned: cortiq's default host is 0.0.0.0, but loopback for some file kinds, and a loopback default would cut the clients off while the smoke test (which calls from inside the container) still passed. The file name
 makes `/v1/models` list `gigaam-v4-rnnt` (cortiq takes the id from the file name: the trial's
@@ -247,7 +247,7 @@ and Hermes keep their URL.
 | Locking silently refused (logged, not fatal) | `ulimits` in the stack; the smoke test and §8 check the log and `VmLck` |
 | OGG from Hermes needs ffmpeg | In the image; checked by the smoke test (§4, check 3) and in §8 |
 | No `language` in cortiq's `verbose_json` | DuoWave uses the language it asked for (§5.2) |
-| Release binary and image disagree on glibc | Both on Ubuntu 24.04; the smoke test runs the binary |
+| A newer `ubuntu-latest` at upstream raises the binary's glibc again | The smoke test runs the binary on every bump; move the base image to match |
 
 ## 11. Rejected alternatives
 

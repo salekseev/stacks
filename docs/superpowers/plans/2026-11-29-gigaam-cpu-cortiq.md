@@ -10,7 +10,7 @@ binary and GigaAM v4 packed from Sber's checkpoint at a pinned commit. CI builds
 model on the runner's CPU. PR A publishes the image; a measurement on silverstone gates PR B, which points
 `stacks/gigaam.yaml` at it. Portainer redeploys the stack on merge; the clients change nothing.
 
-**Tech Stack:** Docker (multi-stage, `ubuntu:24.04`), cortiq 0.9.21 (`infosave2007/cmf`), GitHub Actions
+**Tech Stack:** Docker (multi-stage, `ubuntu:26.04`), cortiq 0.9.21 (`infosave2007/cmf`), GitHub Actions
 (`docker/build-push-action`), Renovate (regex custom manager, `github-releases`), bash + jq + curl + ffmpeg for tests.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md`. Section numbers (§) below refer to it.
@@ -215,7 +215,7 @@ EOF
 # Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>; Renovate bumps
 # CORTIQ_VERSION from infosave2007/cmf's releases.
 
-FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b AS build
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS build
 ARG CORTIQ_VERSION=0.9.21
 ARG GIGAAM_HF_COMMIT=180301a192bb45bc2b2ca122e0d4aab24ffe7a96
 RUN apt-get update \
@@ -245,7 +245,7 @@ RUN set -eu; \
 RUN /build/cortiq convert --model /build/hf --output /build/gigaam-v4-rnnt.cmf --quant q8_2f \
  && sha256sum /build/gigaam-v4-rnnt.cmf
 
-FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
