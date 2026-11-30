@@ -208,32 +208,25 @@ EOF
 # behind an OpenAI-compatible POST /v1/audio/transcriptions on port 8770.
 # Design: docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §3
 #
-# The binary is upstream's prebuilt Linux release, checked against the .sha256 published with it. The model is packed
-# here from Sber's own checkpoint (ai-sage/GigaAM-v4) at a pinned commit, 8-bit (q8_2f); cortiq 0.9.21 packs it into
-# exactly the file its author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below updated.
+# The binary is upstream's prebuilt Linux release, pinned by its SHA-256: release assets can be replaced, and the
+# .sha256 published beside them with them. Renovate updates CORTIQ_VERSION and CORTIQ_SHA256 together. The model is
+# packed here from Sber's own checkpoint (ai-sage/GigaAM-v4) at a pinned commit, 8-bit (q8_2f); cortiq 0.9.21 packs
+# it into exactly the file its author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below
+# updated. The base is Ubuntu 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
 #
-# Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>; Renovate bumps
-# CORTIQ_VERSION from infosave2007/cmf's releases.
+# Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>.
+
+ARG CORTIQ_VERSION=0.9.21
+ARG CORTIQ_SHA256=332e46c6d634ac325b50d1982fbe485ed119f292d8fc70e0c0d1999a1b2d6187
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS build
-ARG CORTIQ_VERSION=0.9.21
-ARG GIGAAM_HF_COMMIT=180301a192bb45bc2b2ca122e0d4aab24ffe7a96
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
-WORKDIR /build
-RUN set -eu; \
-    base="https://github.com/infosave2007/cmf/releases/download/v${CORTIQ_VERSION}"; \
-    curl -fsSLO "$base/cortiq-x86_64-unknown-linux-gnu.tar.gz"; \
-    curl -fsSLO "$base/cortiq-x86_64-unknown-linux-gnu.tar.gz.sha256"; \
-    sha256sum -c cortiq-x86_64-unknown-linux-gnu.tar.gz.sha256; \
-    tar xzf cortiq-x86_64-unknown-linux-gnu.tar.gz cortiq; \
-    ./cortiq --version
+# Sber's checkpoint before the binary, so a cortiq bump keeps this ~490 MB layer cached.
+ARG GIGAAM_HF_COMMIT=180301a192bb45bc2b2ca122e0d4aab24ffe7a96
 WORKDIR /build/hf
 RUN set -eu; \
-    for f in config.json model.safetensors vad.safetensors vad_config.json e2e_tokenizer.model raw_tokenizer.model; do \
-      curl -fsSLo "$f" "https://huggingface.co/ai-sage/GigaAM-v4/resolve/${GIGAAM_HF_COMMIT}/$f"; \
-    done; \
     printf '%s\n' \
       '05bc09964ee47e29c1e926ef01d70978e3d686d102f1ca0324067bead88682ca  config.json' \
       '2c38690c38edbd9dfc2190f1a2dacdcfbea2a692078457fc145a6034c031840a  model.safetensors' \
@@ -241,7 +234,19 @@ RUN set -eu; \
       'a2668614c2e0f8385115b6676c10c4cc02eb105bec4b4982582c56838c4b1141  vad_config.json' \
       'f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39  e2e_tokenizer.model' \
       'dcbe2598d1b374065091832970593a06065d498a43fbb1787de73e180d0556bc  raw_tokenizer.model' \
-    | sha256sum -c -
+      > SHA256SUMS; \
+    for f in $(awk '{print $2}' SHA256SUMS); do \
+      curl -fsSLo "$f" "https://huggingface.co/ai-sage/GigaAM-v4/resolve/${GIGAAM_HF_COMMIT}/$f"; \
+    done; \
+    sha256sum -c SHA256SUMS
+ARG CORTIQ_VERSION
+ARG CORTIQ_SHA256
+WORKDIR /build
+RUN set -eu; \
+    curl -fsSLO "https://github.com/infosave2007/cmf/releases/download/v${CORTIQ_VERSION}/cortiq-x86_64-unknown-linux-gnu.tar.gz"; \
+    echo "${CORTIQ_SHA256}  cortiq-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -; \
+    tar --no-same-owner -xzf cortiq-x86_64-unknown-linux-gnu.tar.gz cortiq; \
+    ./cortiq --version
 RUN /build/cortiq convert --model /build/hf --output /build/gigaam-v4-rnnt.cmf --quant q8_2f \
  && sha256sum /build/gigaam-v4-rnnt.cmf
 
@@ -252,6 +257,12 @@ RUN apt-get update \
  && useradd --system --no-create-home --uid 10001 cortiq
 COPY --from=build /build/cortiq /usr/local/bin/cortiq
 COPY --from=build /build/gigaam-v4-rnnt.cmf /models/gigaam-v4-rnnt.cmf
+ARG CORTIQ_VERSION
+LABEL org.opencontainers.image.title="gigaam-cortiq" \
+      org.opencontainers.image.description="GigaAM v4 speech recognition on the CPU with cortiq, behind an OpenAI-compatible /v1/audio/transcriptions" \
+      org.opencontainers.image.source="https://github.com/salekseev/stacks" \
+      org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
+      org.opencontainers.image.version="${CORTIQ_VERSION}"
 USER cortiq
 EXPOSE 8770
 ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0", "--port", "8770"]
@@ -263,9 +274,9 @@ ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0"
 docker build --progress=plain -t gigaam-cortiq:test stacks/gigaam 2>&1 | tee /tmp/claude-scripts/cmf/pra-build.log | grep -E 'OK$|cortiq 0|gigaam-v4-rnnt.cmf|ERROR' 
 docker image ls gigaam-cortiq:test --format '{{.Size}}'
 ```
-Expected: `cortiq-x86_64-unknown-linux-gnu.tar.gz: OK`, `cortiq 0.9.21`, six `: OK` lines for Sber's files, and
-`caf9653d0010e17a3d37cc6436765c741762d0049894712a2dce2c87a1d9d4f2  /build/gigaam-v4-rnnt.cmf`. Note the size (the spec
-expects about 400 MB; record whatever it is).
+Expected: six `: OK` lines for Sber's files, then `cortiq-x86_64-unknown-linux-gnu.tar.gz: OK`, `cortiq 0.9.21`, and
+`caf9653d0010e17a3d37cc6436765c741762d0049894712a2dce2c87a1d9d4f2  /build/gigaam-v4-rnnt.cmf`. The image is about
+885 MB (measured 2026-11-29).
 
 - [ ] **Step 3: Run the smoke test to see it pass**
 
@@ -446,11 +457,11 @@ with:
     },
     {
       "customType": "regex",
-      "description": "the gigaam image is cortiq's release binary (stacks/gigaam/Dockerfile), tagged with the cortiq version; ARG CORTIQ_VERSION there and the image tag in stacks/gigaam.yaml move in one PR (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
+      "description": "the gigaam image is cortiq's release binary (stacks/gigaam/Dockerfile), pinned by version and SHA-256 (release assets can be replaced) and tagged with the version; the two ARGs there and the image tag in stacks/gigaam.yaml move in one PR (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/"],
-      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
       "depNameTemplate": "infosave2007/cmf",
-      "datasourceTemplate": "github-releases",
+      "datasourceTemplate": "github-release-attachments",
       "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
@@ -490,7 +501,7 @@ with:
 - [ ] **Step 3: Validate**
 
 ```bash
-jq -e '.customManagers[-1].depNameTemplate == "infosave2007/cmf" and .packageRules[-1].minimumReleaseAge == "7 days"' renovate.json
+jq -e '.customManagers[-1].depNameTemplate == "infosave2007/cmf" and .customManagers[-1].datasourceTemplate == "github-release-attachments" and .packageRules[-1].minimumReleaseAge == "7 days"' renovate.json
 npx --yes --package renovate -- renovate-config-validator renovate.json 2>&1 | tail -2
 ```
 Expected: `true`; the validator ends with `Config validated successfully`.
@@ -502,8 +513,8 @@ git add renovate.json
 git commit -q -F - <<'EOF'
 chore(renovate): track cortiq releases for the gigaam image
 
-Bumps ARG CORTIQ_VERSION from infosave2007/cmf's releases once a
-release is a week old.
+Bumps ARG CORTIQ_VERSION and its CORTIQ_SHA256 from infosave2007/cmf's
+releases once a release is a week old.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
@@ -521,13 +532,13 @@ First of two PRs moving the shared speech recognizer (`gigaam-server`) from PyTo
 Design: `docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md`. Plan: `docs/superpowers/plans/2026-11-29-gigaam-cpu-cortiq.md`.
 
 **The image** `ghcr.io/salekseev/gigaam-cortiq:0.9.21` (`stacks/gigaam/Dockerfile`):
-- cortiq's prebuilt 0.9.21 Linux release, checked against the `.sha256` published with it;
+- cortiq's prebuilt 0.9.21 Linux release, pinned by its SHA-256 (release assets can be replaced, and their published `.sha256` with them);
 - GigaAM v4 RNN-T packed in the build from Sber's `ai-sage/GigaAM-v4` at commit `180301a1`, every file checked against a pinned sum. The packed 8-bit file is byte for byte the one cortiq's author publishes (`caf9653d…`);
-- ffmpeg for Hermes's OGG voice notes; non-root; `cortiq serve` on port 8770.
+- ffmpeg for Hermes's OGG voice notes; non-root; `cortiq serve` on 0.0.0.0:8770. 885 MB, against 4.5 GB for the GPU image.
 
 **CI** (`gigaam-image.yml`, called from `ci.yml`): pull requests build and run `stacks/gigaam/test/smoke.sh` with the real model on the runner's CPU and no network: `/v1/models` lists `gigaam-v4-rnnt`, exact Russian text, OGG input, word timings, cutting of a 62 s file, and the model locked in memory. Master pushes.
 
-**Renovate** tracks `infosave2007/cmf` releases for `ARG CORTIQ_VERSION`, taking a release once it is a week old.
+**Renovate** tracks `infosave2007/cmf` releases for `ARG CORTIQ_VERSION` and its `CORTIQ_SHA256`, taking a release once it is a week old.
 
 Measured on silverstone (2026-11-29, same clips): a 4 s command 0.20–0.25 s on the CPU against 0.14–0.17 s on the GPU; a 124 s note 3.7–4.4 s against 2.6–2.8 s; 432 MiB of RAM and no card memory, against 604 MiB on the card and 1.58 GiB of RAM; the same transcripts on all 14 short clips.
 
@@ -742,6 +753,9 @@ services:
     image: ghcr.io/salekseev/gigaam-cortiq:0.9.21
     container_name: gigaam-server
     restart: unless-stopped
+    # cortiq handles no SIGTERM, and as PID 1 it would ignore `docker stop` until
+    # the 10 s kill; Docker's init forwards the signal.
+    init: true
     environment:
       CMF_GPU: "0"
       CMF_MLOCK: "1"
@@ -823,12 +837,12 @@ and in its header replace `# Dockerfile — derived, never hand-written. Renovat
 In `renovate.json`, in the `infosave2007/cmf` manager, replace:
 ```json
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/"],
-      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
 ```
 with:
 ```json
       "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/", "/^stacks/gigaam\\.yaml$/"],
-      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)", "image: ghcr\\.io/salekseev/gigaam-cortiq:(?<currentValue>[0-9][0-9.]*)"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})", "image: ghcr\\.io/salekseev/gigaam-cortiq:(?<currentValue>[0-9][0-9.]*)"],
 ```
 Then replace the whole GigaAM server rule:
 ```json

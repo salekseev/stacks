@@ -31,7 +31,7 @@ Decisions taken while brainstorming:
 | Question | Decision |
 |---|---|
 | Which runtime on the CPU? | **cortiq** (§2); gigastt still caps v4 at 30 s (§11) |
-| Where does the binary come from? | **Upstream's prebuilt Linux release**, checked against its published `.sha256` |
+| Where does the binary come from? | **Upstream's prebuilt Linux release**, pinned by its SHA-256 (release assets can be replaced) |
 | Where does the model come from? | **Packed in our build** from Sber's `ai-sage/GigaAM-v4` at a pinned commit; it reproduces the author's published file byte for byte |
 | Service name, port, model name | **Unchanged**: `gigaam-server`, 8770, `gigaam-v4-rnnt` |
 | Swap-out of the model | **`CMF_MLOCK=1`** with `ulimits: memlock: -1` |
@@ -78,8 +78,10 @@ LibriSpeech.
 
 **Build stage** (`ubuntu:26.04`, plus curl and ca-certificates):
 
-1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256` from the release `v${CORTIQ_VERSION}`
-   (`ARG CORTIQ_VERSION=0.9.21`), check one against the other, unpack the binary.
+1. Download `cortiq-x86_64-unknown-linux-gnu.tar.gz` from the release `v${CORTIQ_VERSION}` (`ARG CORTIQ_VERSION=0.9.21`)
+   and check it against `ARG CORTIQ_SHA256` (`332e46c6…`, GitHub's own digest of the asset), then unpack the binary.
+   The pin is the check: release assets can be replaced, and the `.sha256` published beside the tarball with it.
+   Sber's files (step 2) come first in the Dockerfile, so a cortiq bump keeps their ~490 MB layer cached.
 2. Download Sber's six files from `https://huggingface.co/ai-sage/GigaAM-v4/resolve/${GIGAAM_HF_COMMIT}/`
    (`ARG GIGAAM_HF_COMMIT=180301a192bb45bc2b2ca122e0d4aab24ffe7a96`) and check them against sums in the Dockerfile:
 
@@ -99,8 +101,8 @@ LibriSpeech.
 (`--no-install-recommends`), the binary at `/usr/local/bin/cortiq`, the model at `/models/gigaam-v4-rnnt.cmf`, a
 non-root user, and `ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0", "--port", "8770"]`. The bind address is pinned: cortiq's default host is 0.0.0.0, but loopback for some file kinds, and a loopback default would cut the clients off while the smoke test (which calls from inside the container) still passed. The file name
 makes `/v1/models` list `gigaam-v4-rnnt` (cortiq takes the id from the file name: the trial's
-`GigaAM-v4-rnnt-q8_2f.cmf` was listed as `GigaAM-v4-rnnt-q8_2f`). The size is
-measured in PR A (expected about 400 MB, against 4.5 GB for the GPU image).
+`GigaAM-v4-rnnt-q8_2f.cmf` was listed as `GigaAM-v4-rnnt-q8_2f`). The image is
+885 MB: the base 102 MB, curl and ffmpeg 449 MB (mostly ffmpeg's hard dependencies: SDL, Mesa, LLVM), the binary 74 MB and the model 260 MB, against 4.5 GB for the GPU image. It carries its own OCI labels (title, source, licenses, version).
 
 ## 4. Workflow and smoke test
 
@@ -137,6 +139,9 @@ services:
     image: ghcr.io/salekseev/gigaam-cortiq:0.9.21
     container_name: gigaam-server
     restart: unless-stopped
+    # cortiq handles no SIGTERM, and as PID 1 it would ignore `docker stop` until
+    # the 10 s kill; Docker's init forwards the signal.
+    init: true
     environment:
       CMF_GPU: "0"
       CMF_MLOCK: "1"
@@ -166,9 +171,10 @@ and `stacks/hermes.yaml` are updated: recognition is on the CPU, a 4 s command t
 
 ### 5.3 Renovate
 
-- One custom manager, `depName` `infosave2007/cmf`, datasource `github-releases`, `extractVersionTemplate`
-  `^v(?<version>.*)$`, matching `ARG CORTIQ_VERSION=` in `stacks/gigaam/Dockerfile` and the tag in
-  `stacks/gigaam.yaml`, so one PR moves both. PR A adds the Dockerfile half; PR B adds the stack half.
+- One custom manager, `depName` `infosave2007/cmf`, datasource `github-release-attachments`, `extractVersionTemplate`
+  `^v(?<version>.*)$`, matching `ARG CORTIQ_VERSION=` with `ARG CORTIQ_SHA256=` on the next line in
+  `stacks/gigaam/Dockerfile` (the datasource finds the asset by its current digest and gives the new release's) and
+  the tag in `stacks/gigaam.yaml`, so one PR moves all three. PR A adds the Dockerfile half; PR B adds the stack half.
 - A package rule for it: `minimumReleaseAge: "7 days"`. Upstream releases every day or two; the repo's Monday schedule
   already limits PRs to one a week.
 - The rule that makes each new `ghcr.io/salekseev/gigaam-server` tag a reviewed PR is replaced by one disabling docker
@@ -241,6 +247,7 @@ and Hermes keep their URL.
 | Risk | Handling |
 |---|---|
 | One maintainer (2,379 of 2,381 commits), a release every day or two, GigaAM a small corner of a large runtime | Pinned version; Renovate waits 7 days and the smoke test gates every bump; rollback is a revert |
+| Release assets can be replaced (`v0.9.21`'s tarball and `.sha256` are not immutable) | The tarball is pinned by SHA-256 in the Dockerfile, so a different binary fails the build; Renovate proposes version and digest together in a reviewed PR |
 | The CPU path slows when the host is busy (Frigate, Plex software transcodes, other services) | Measured at loads 4–7 (§2); the gate's limits leave room; the GPU image stays available for a week |
 | Long voice notes take about 1.5× longer (4 s for 2 min) | Accepted: Hermes answers after an LLM call anyway |
 | A new cortiq packs the model differently or changes the API | The smoke test checks transcripts, formats, segments and `/v1/models` on every bump |
@@ -248,6 +255,7 @@ and Hermes keep their URL.
 | OGG from Hermes needs ffmpeg | In the image; checked by the smoke test (§4, check 3) and in §8 |
 | No `language` in cortiq's `verbose_json` | DuoWave uses the language it asked for (§5.2) |
 | A newer `ubuntu-latest` at upstream raises the binary's glibc again | The smoke test runs the binary on every bump; move the base image to match |
+| cortiq handles no SIGTERM; as PID 1 it ignores `docker stop` (10.2 s, then a kill) | `init: true` in the stack (§5.1) |
 
 ## 11. Rejected alternatives
 
