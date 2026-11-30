@@ -1,0 +1,109 @@
+# $schema: https://raw.githubusercontent.com/compose-spec/compose-spec/refs/heads/main/schema/compose-spec.json
+#
+# CLIProxyAPI (CPA) + Oh My CPA (OMC) on the work Mac under Docker Desktop:
+# Claude only, with the Mac's own Claude OAuth logins. Not a silverstone stack;
+# never add it to Portainer. On the Mac:
+#   docker compose -f cliproxyapi-laptop.yaml up -d
+# See docs/superpowers/specs/2026-11-30-cliproxyapi-laptop-design.md; the setup
+# runbook is docs/superpowers/plans/2026-11-30-cliproxyapi-laptop.md.
+#
+# Same images and pins as stacks/cliproxyapi.yaml: Renovate's cliproxyapi group
+# bumps both files in one PR. The Mac then needs a manual pull and `up -d`.
+#
+# Clients on the Mac only; nothing listens on LAN addresses:
+#   http://127.0.0.1:8317   CPA (Claude Code: ANTHROPIC_BASE_URL; token = the key in access.api-keys)
+#   http://127.0.0.1:8318   OMC (log in with the management key)
+# No OAuth callback port is published: Claude logins start in OMC, and the
+# callback URL is pasted back into it.
+#
+# State on the Mac, not in git (~/.cliproxyapi, 0700):
+#   cliproxyapi/      -> config.yaml (OMC edits it), auths/ (Claude refresh tokens, plaintext, 0700)
+#   data/             -> kv.db
+#   logs/             -> CPA logs
+#   omc/              -> OMC SQLite (encrypted with OMCPA_MASTER_KEY)
+#   cliproxyapi.env   0600 -> MANAGEMENT_PASSWORD
+#   omc.env           0600 -> OMCPA_CPA_MANAGEMENT_KEY (same value), OMCPA_MASTER_KEY
+# Accepted: OMC needs management.allow-remote, so anything on the Mac can reach
+# the management API on 127.0.0.1:8317, guarded by the management key only.
+# No user: lines: Docker Desktop writes bind-mounted files as the Mac user.
+# Off by policy in OMC's UI, as on silverstone: quota warmup, Agent, plugins.
+
+name: cliproxyapi-laptop
+
+services:
+
+  cliproxyapi:
+    image: eceasy/cli-proxy-api:v8.1.8
+    container_name: cliproxyapi
+    hostname: cliproxyapi
+    # Plain docker compose reads env_file on the Mac. silverstone uses Docker
+    # secrets only because Portainer parses the file where the path is absent.
+    env_file:
+      - ${HOME}/.cliproxyapi/cliproxyapi.env
+    # The image's own CMD is ./CLIProxyAPI with the config in its workdir; the
+    # config lives in the bind mount instead, because OMC writes it.
+    entrypoint:
+      - /CLIProxyAPI/CLIProxyAPI
+      - -config
+      - /etc/cliproxyapi/config.yaml
+    environment:
+      # The image bakes Asia/Shanghai.
+      TZ: America/New_York
+    volumes:
+      - ${HOME}/.cliproxyapi/cliproxyapi:/etc/cliproxyapi
+      - ${HOME}/.cliproxyapi/data:/var/lib/cliproxyapi
+      - ${HOME}/.cliproxyapi/logs:/CLIProxyAPI/logs
+    ports:
+      - "127.0.0.1:8317:8317"
+    healthcheck:
+      # Debian image without curl or wget: speak HTTP through bash's /dev/tcp.
+      # /healthz needs no key.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8317 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  omc:
+    image: wiziscool/oh-my-cpa:0.4.18
+    container_name: cliproxyapi-omc
+    hostname: cliproxyapi-omc
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - ${HOME}/.cliproxyapi/omc.env
+    environment:
+      TZ: America/New_York
+      OMCPA_DATA_DIR: /data
+      OMCPA_CPA_BASE_URL: http://cliproxyapi:8317
+      # http:// leaves the session cookie without Secure, which plain-HTTP
+      # localhost needs. Open OMC at exactly this URL.
+      OMCPA_PUBLIC_URL: http://127.0.0.1:8318
+      # No updater is deployed; no background release/plugin checks.
+      OMCPA_UPDATER_ENABLED: "false"
+      OMCPA_UPDATE_CHECK_ENABLED: "false"
+      OMCPA_UPDATE_CHECK_ON_PAGE_LOAD: "false"
+    volumes:
+      - ${HOME}/.cliproxyapi/omc:/data
+    ports:
+      # Not 8080: dev servers on a work laptop often hold it.
+      - "127.0.0.1:8318:8080"
+    healthcheck:
+      # The image's own probe: /api/healthz "ok" or "degraded" (CPA down) both
+      # pass; restarting OMC cannot fix CPA.
+      test: ["CMD", "sh", "/usr/local/bin/omc-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    depends_on:
+      cliproxyapi:
+        condition: service_healthy
+    restart: unless-stopped
+
+# Both containers sit on the project's default network: a published port needs
+# a non-internal network, and there is no cloudflared to isolate OMC behind.
