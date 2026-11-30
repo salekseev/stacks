@@ -34,6 +34,7 @@
 #   docker exec hermes-gateway hermes config set stt.openai.api_key unused
 # The server has no key and ignores this one, but Hermes wants one in config.yaml: a key from the
 # environment is sent to OpenAI's own URL instead. Set no stt language; v4 hears Russian and English.
+# The server runs on silverstone's CPU (cortiq): a two-minute voice note takes about 4.5 s.
 # Nothing published to host; only cloudflared reaches origins, gated by one Cloudflare Access app.
 
 services:
