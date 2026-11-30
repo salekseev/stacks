@@ -97,7 +97,7 @@ LibriSpeech.
 
 **Final stage** (`ubuntu:24.04`, the release's build host, so its glibc and libstdc++ match): ffmpeg and curl
 (`--no-install-recommends`), the binary at `/usr/local/bin/cortiq`, the model at `/models/gigaam-v4-rnnt.cmf`, a
-non-root user, and `ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--port", "8770"]`. The file name
+non-root user, and `ENTRYPOINT ["cortiq", "serve", "/models/gigaam-v4-rnnt.cmf", "--host", "0.0.0.0", "--port", "8770"]`. The bind address is pinned: cortiq's default host is 0.0.0.0, but loopback for some file kinds, and a loopback default would cut the clients off while the smoke test (which calls from inside the container) still passed. The file name
 makes `/v1/models` list `gigaam-v4-rnnt` (cortiq takes the id from the file name: the trial's
 `GigaAM-v4-rnnt-q8_2f.cmf` was listed as `GigaAM-v4-rnnt-q8_2f`). The size is
 measured in PR A (expected about 400 MB, against 4.5 GB for the GPU image).
@@ -116,12 +116,12 @@ The smoke test runs the image on the runner's CPU with `--network none`, `CMF_GP
 `--ulimit memlock=-1:-1`, and fails unless:
 
 1. `/healthz` answers `"status":"ok"` within 60 s, and `/v1/models` lists exactly `gigaam-v4-rnnt`;
-2. `stacks/gigaam/test/ru.wav` comes back exactly `Алиса, включи музыку.`, and `en.wav` contains `music`;
+2. `stacks/gigaam/test/ru.wav` comes back exactly `Алиса, включи музыку.` (asked as DuoWave asks: `response_format=json`, `language=ru`), and `en.wav` contains `music`;
 3. an OGG/Opus copy of `ru.wav`, made with the image's own ffmpeg, comes back the same (Hermes sends OGG);
-4. `response_format=verbose_json` with `timestamp_granularities[]=word` returns `words` with numeric `start` and `end`;
-5. a 62 s file made of `ru.wav` and silence comes back in more than one segment, and its last word ends within 2 s of
-   the file's end (the voice-activity cutting works);
-6. the container's log has no `mlock refused`.
+4. `response_format=verbose_json` with `timestamp_granularities[]=word` returns `words` that DuoWave keeps: a non-empty `word`, numeric `start` and `end`, `end >= start`;
+5. a 62 s file made of `ru.wav` and silence comes back in more than one segment, all five copies are heard, and its last word ends within 4 s of
+   the file's end (the last copy's speech ends 2.1 s before it), so the voice-activity cutting works;
+6. the container's log has no `mlock refused`, and `VmLck` is over 200 MB.
 
 `ru.wav` (4 s, 16 kHz) and `en.wav` (1.5 s, 22.05 kHz) are the synthesized clips used in §2.
 
