@@ -71,6 +71,14 @@
       "depNameTemplate": "n8n-io/nod",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^nod-v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "the gigaam image is cortiq's release binary (stacks/gigaam/Dockerfile), pinned by version and SHA-256 (release assets can be replaced) and tagged with the version; the two ARGs there (and, from the switch to the image, its tag in stacks/gigaam.yaml) move in one PR (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3)",
+      "managerFilePatterns": ["/^stacks/gigaam/Dockerfile$/"],
+      "matchStrings": ["ARG CORTIQ_VERSION=(?<currentValue>v[0-9][0-9.]*)\\nARG CORTIQ_SHA256=(?<currentDigest>[0-9a-f]{64})"],
+      "depNameTemplate": "infosave2007/cmf",
+      "datasourceTemplate": "github-release-attachments"
     }
   ],
   "packageRules": [
@@ -231,6 +239,13 @@
         "dependencies",
         "renovate"
       ]
+    },
+    {
+      "description": "cortiq (infosave2007/cmf) releases every day or two from one maintainer: take a release only once it is a week old; the smoke test in .github/workflows/gigaam-image.yml gates each bump (docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §5.3). Only plain vX.Y.Z release tags.",
+      "matchDepNames": ["infosave2007/cmf"],
+      "allowedVersions": "/^v\\d+\\.\\d+\\.\\d+$/",
+      "minimumReleaseAge": "7 days",
+      "prBodyNotes": ["Renovate read the new CORTIQ_SHA256 from upstream's .sha256, which can be replaced: check it against GitHub's own digest of the asset, `gh api repos/infosave2007/cmf/releases/tags/{{{newValue}}} --jq '.assets[] | select(.name == \"cortiq-x86_64-unknown-linux-gnu.tar.gz\").digest'`."]
     }
   ],
   "labels": [
