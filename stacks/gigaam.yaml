@@ -27,7 +27,7 @@
 
 services:
   gigaam-server:
-    image: ghcr.io/salekseev/gigaam-cortiq:0.9.21
+    image: ghcr.io/salekseev/gigaam-cortiq:0.9.22
     container_name: gigaam-server
     restart: unless-stopped
     # cortiq handles no SIGTERM, and as PID 1 it would ignore `docker stop` until
