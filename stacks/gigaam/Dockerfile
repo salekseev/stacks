@@ -2,15 +2,16 @@
 # behind an OpenAI-compatible POST /v1/audio/transcriptions on port 8770.
 # Design: docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md §3
 #
-# The binary is upstream's prebuilt Linux release, pinned by its SHA-256: release assets can be replaced, and the
-# .sha256 published beside them with them. Renovate updates CORTIQ_VERSION and CORTIQ_SHA256 together. The model is
-# packed here from Sber's own checkpoint (ai-sage/GigaAM-v4) at a pinned commit, 8-bit (q8_2f); cortiq 0.9.21 packs
-# it into exactly the file its author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below
-# updated. The base is Ubuntu 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
+# The binary is upstream's prebuilt Linux release, pinned by its SHA-256: release assets can be replaced, and so can
+# the .sha256 published beside them. CORTIQ_VERSION is the release tag (v…); Renovate updates it and CORTIQ_SHA256
+# together, and the image is tagged with the version without the v. The model is packed here from Sber's own
+# checkpoint (ai-sage/GigaAM-v4) at a pinned commit, 8-bit (q8_2f); cortiq 0.9.21 packs it into exactly the file its
+# author publishes (sha256 caf9653d…). A new GIGAAM_HF_COMMIT needs the six sums below updated. The base is Ubuntu
+# 26.04 because upstream builds on GitHub's ubuntu-latest and the binary needs its glibc.
 #
 # Built by .github/workflows/gigaam-image.yml as ghcr.io/salekseev/gigaam-cortiq:<CORTIQ_VERSION>.
 
-ARG CORTIQ_VERSION=0.9.21
+ARG CORTIQ_VERSION=v0.9.21
 ARG CORTIQ_SHA256=332e46c6d634ac325b50d1982fbe485ed119f292d8fc70e0c0d1999a1b2d6187
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS build
@@ -37,7 +38,7 @@ ARG CORTIQ_VERSION
 ARG CORTIQ_SHA256
 WORKDIR /build
 RUN set -eu; \
-    curl -fsSLO "https://github.com/infosave2007/cmf/releases/download/v${CORTIQ_VERSION}/cortiq-x86_64-unknown-linux-gnu.tar.gz"; \
+    curl -fsSLO "https://github.com/infosave2007/cmf/releases/download/${CORTIQ_VERSION}/cortiq-x86_64-unknown-linux-gnu.tar.gz"; \
     echo "${CORTIQ_SHA256}  cortiq-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -; \
     tar --no-same-owner -xzf cortiq-x86_64-unknown-linux-gnu.tar.gz cortiq; \
     ./cortiq --version
@@ -55,7 +56,6 @@ ARG CORTIQ_VERSION
 LABEL org.opencontainers.image.title="gigaam-cortiq" \
       org.opencontainers.image.description="GigaAM v4 speech recognition on the CPU with cortiq, behind an OpenAI-compatible /v1/audio/transcriptions" \
       org.opencontainers.image.source="https://github.com/salekseev/stacks" \
-      org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
       org.opencontainers.image.version="${CORTIQ_VERSION}"
 USER cortiq
 EXPOSE 8770
