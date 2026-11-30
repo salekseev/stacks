@@ -32,7 +32,7 @@ docker run -d --name "$name" --network none --ulimit memlock=-1:-1 \
   -e CMF_GPU=0 -e CMF_MLOCK=1 -v "$here:/test:ro" "$image" >/dev/null
 
 # 1. Ready, and one model, named for the file.
-ctr curl -fsS --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8770/healthz \
+ctr curl -fs --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8770/healthz \
   | jq -e '.status == "ok"' >/dev/null || fail "healthz"
 models=$(ctr curl -fsS --max-time 10 "$api/models" | jq -c '[.data[].id]') || fail "/v1/models"
 [[ $models == '["gigaam-v4-rnnt"]' ]] || fail "/v1/models lists $models"
@@ -71,7 +71,7 @@ long=$(transcribe /tmp/long.wav -F response_format=verbose_json -F 'timestamp_gr
   || fail "long.wav: $long"
 jq -r '"long: \(.duration) s, \(.segments | length) segments, \(.words | length) words, last word ends at \(.words[-1].end) s"' <<<"$long"
 jq -e '(.segments | length) > 1 and ([.text | scan("музык")] | length) == 5 and (.duration - .words[-1].end) < 4' \
-  <<<"$long" >/dev/null || fail "long: cutting"
+  <<<"$long" >/dev/null || fail "long: cutting: $(jq -r .text <<<"$long")"
 
 # 6. The model is locked in memory.
 logs=$(docker logs "$name" 2>&1)
