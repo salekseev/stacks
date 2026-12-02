@@ -7,6 +7,11 @@
   `stacks/duowave.yaml` and `stacks/hermes.yaml`
 - **Supersedes:** the server choice of `2026-11-28-gigaam-shared-stt-design.md` (EvilFreelancer's server from our fork,
   on the GPU). Its clients, URL and model name stay.
+- **Superseded:** on 2026-12-02, by the GPU server of `2026-11-28-gigaam-shared-stt-design.md` again, from upstream's
+  image. When a client hangs up mid-transcription, cortiq lets the next request run while the first still works,
+  and the two crash its worker pool (infosave2007/cmf#212). DuoWave hangs up on an interim recognition at the end
+  of many commands. The image build (`stacks/gigaam/`, `.github/workflows/gigaam-image.yml`) and its Renovate rules
+  are removed; git history has them.
 - **Author:** brainstormed with Claude Code
 - **Host facts:** measured on silverstone on 2026-11-29, in a trial with throwaway containers (§2).
 

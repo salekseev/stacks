@@ -2,8 +2,11 @@
 
 - **Date:** 2026-11-28
 - **Status:** Design approved 2026-11-28 (brainstormed section by section); written spec awaiting review.
-- **Superseded (the server):** by `2026-11-29-gigaam-cpu-cortiq-design.md` from 2026-11-29: cortiq on the CPU. The
-  clients, URL and model name of this design are unchanged.
+- **Superseded (the server), then restored:** cortiq on the CPU (`2026-11-29-gigaam-cpu-cortiq-design.md`) served from
+  2026-11-30 to 2026-12-02. It crashed when a client hung up mid-transcription and the next request came at once
+  (infosave2007/cmf#212), so this design's server came back, now from upstream's image: `evilfreelancer/gigaam-server`
+  1.0.1 took our v4 support (EvilFreelancer/docker-gigaam-server#6), and the fork and its `vendor` workflow are gone.
+  The clients, URL and model name are unchanged.
 - **Stack files:** `stacks/gigaam.yaml` (new), `stacks/duowave.yaml` and `stacks/hermes.yaml` (changed); a new fork
   `salekseev/docker-gigaam-server` with its own `vendor` workflow
 - **Author:** brainstormed with Claude Code
@@ -291,7 +294,7 @@ Rollback: DuoWave by reverting PR B (its `asr` service returns as it was); the s
 - **A recognizer per agent:** two copies of the model on the card or in RAM for no gain.
 - **Weighed on 2026-11-29, after this design shipped:** GigaAM's Triton example, Triton's OpenAI frontend, Whisper on
   TensorRT-LLM, Triton's vLLM backend and cortiq on the GPU, all rejected; and cortiq on the CPU, which replaced this
-  server. See `2026-11-29-gigaam-cpu-cortiq-design.md` §2 and §11.
+  server until 2026-12-02 (see Status). See `2026-11-29-gigaam-cpu-cortiq-design.md` §2 and §11.
 
 ## 11. Out of scope
 

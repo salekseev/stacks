@@ -1,51 +1,69 @@
 # $schema: https://raw.githubusercontent.com/compose-spec/compose-spec/refs/heads/main/schema/compose-spec.json
 #
 # The shared speech recognizer: GigaAM v4 (Sber, MIT) behind an OpenAI-compatible
-# POST /v1/audio/transcriptions, on silverstone's CPU. DuoWave (stacks/duowave.yaml)
+# POST /v1/audio/transcriptions, on silverstone's GPU. DuoWave (stacks/duowave.yaml)
 # and Hermes (stacks/hermes.yaml) reach it as http://gigaam-server:8770/v1 on
-# shared-services. Nothing is published on the host and there is no API key.
+# shared-services. Nothing is published on the host and there is no API key
+# (GIGAAM_API_KEY turns one on).
 #
-# The server is cortiq (infosave2007/cmf, Apache-2.0), a Rust runtime. The image
-# is ours: stacks/gigaam/Dockerfile takes cortiq's release binary and packs
-# GigaAM v4 RNN-T from Sber's checkpoint (ai-sage/GigaAM-v4) at a pinned commit,
-# 8-bit, with its punctuated head; .github/workflows/gigaam-image.yml builds it
-# as ghcr.io/salekseev/gigaam-cortiq:<cortiq version> after a smoke test with
-# the real model. Renovate brings each cortiq release once it is a week old.
-# Design: docs/superpowers/specs/2026-11-29-gigaam-cpu-cortiq-design.md
+# The image is upstream's: EvilFreelancer/docker-gigaam-server, whose 1.0.1 took
+# our GigaAM v4 support (EvilFreelancer/docker-gigaam-server#6), so our fork and
+# its image are gone. Renovate brings each new image in a reviewed PR.
+# Design: docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md
 #
-# On the CPU so the RTX A400 keeps its memory for other models (the PyTorch
-# server held 604 MiB of its 4 GiB). Requests run one at a time: a 4 s command
-# takes about 0.2 s and a two-minute voice note about 4.5 s (0.15 s and 2.7 s on
-# the GPU; measured 2026-11-29), slower when the host is busy. Audio over 30 s
-# is cut at pauses by the model's own voice-activity network. About 430 MiB of
-# RAM.
+# From 2026-11-30 to 2026-12-02 this ran cortiq on the CPU instead. When a client
+# hangs up mid-transcription, cortiq lets the next request in while the first
+# still runs, and the two crash its worker pool (infosave2007/cmf#212). DuoWave
+# hangs up on an interim recognition at the end of many commands, so the speaker
+# went deaf. git history has that setup.
 #
-# CMF_MLOCK locks the model file (248 MiB) in memory so the kernel cannot drop
-# it under pressure (silverstone has no swap; nothing else can be lost). It
-# needs the memlock limit below; without it cortiq logs "mlock refused" and runs
-# unlocked.
+# v4_rnnt hears Russian and English and is served as gigaam-v4-rnnt, with the
+# text of its punctuated head. Its weights (~486 MB) download from Sber's CDN
+# into the models directory on the first start. Requests run one at a time;
+# audio over 22 s is cut at pauses (silero-vad) and recognized GIGAAM_BATCH_SIZE
+# pieces at a time. A batch of 2 keeps a long voice note's peak on the card
+# small: the RTX A400 (4 GiB) is shared with Frigate, Hindsight and Plex, and v4
+# itself takes about 600 MiB. Back to the CPU: GIGAAM_DEVICE cpu and no deploy
+# block, same image.
+#
+# The models directory must exist before the first start:
+#   install -d /mnt/spool/apps/data/gigaam/models
 
 services:
   gigaam-server:
-    image: ghcr.io/salekseev/gigaam-cortiq:0.9.22
+    image: evilfreelancer/gigaam-server:1.0.1-cuda@sha256:6467275f7f0ccdfba66b9277f396be978a7fb009f11ce429cad9a53295d1c7d4
     container_name: gigaam-server
     restart: unless-stopped
-    # cortiq handles no SIGTERM, and as PID 1 it would ignore `docker stop` until
-    # the 10 s kill; Docker's init forwards the signal.
-    init: true
     environment:
-      CMF_GPU: "0"
-      CMF_MLOCK: "1"
-    ulimits:
-      memlock: -1
+      GIGAAM_DEVICE: cuda
+      GIGAAM_MODELS: v4_rnnt
+      GIGAAM_CACHE_DIR: /models
+      GIGAAM_BATCH_SIZE: "2"
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      # PyTorch's default cuDNN API builds a plan on the CPU for each convolution
+      # input shape a thread has not seen: about 250 ms for every new audio
+      # length, and nearly every utterance is one (a 4 s command took 0.4 s, not
+      # 0.14 s; the first long request after a start, 8 s, not 2.6 s). The older
+      # API has no such cost; transcripts and GPU memory are the same (measured
+      # 2026-11-29).
+      TORCH_CUDNN_V8_API_DISABLED: "1"
     networks:
       - shared-services
+    volumes:
+      - /mnt/spool/apps/data/gigaam/models:/models
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8770/healthz | grep -q '\"status\":\"ok\"' || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8770/health | grep -q '\"status\":\"ok\"' || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 180s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
 networks:
   # Created out-of-band: `docker network create shared-services`.
