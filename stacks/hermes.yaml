@@ -49,7 +49,7 @@ services:
     # Slim base tag: Bot Screen runs in the docker sandbox (dind below), not in this container, so the
     # -desktop packages (~930 MB) are not needed here. Upstream moved from calver (v2026.9.24) to
     # semver (v0.23.x); the docker image still ships the docker CLI (verified 2026-11-26).
-    image: ghcr.io/salekseev/hermes-gateway:v0.23.4-op2.42.0-hs1.3.0
+    image: ghcr.io/salekseev/hermes-gateway:v0.23.4-op2.43.0-hs1.3.0
     container_name: hermes-gateway
     hostname: hermes-gateway
     command: gateway run
@@ -116,7 +116,7 @@ services:
     #
     # One-time setup, after first deploy (config.yaml lives in /mnt/spool/apps/data/hermes/gateway):
     #   docker exec hermes-gateway hermes config set terminal.backend docker
-    #   docker exec hermes-gateway hermes config set terminal.docker_image ghcr.io/salekseev/hermes-sandbox:v0.23.4-desktop-chrome
+    #   docker exec hermes-gateway hermes config set terminal.docker_image ghcr.io/salekseev/hermes-sandbox:v0.23.6-desktop-chrome
     #   docker exec hermes-gateway hermes config set bot_desktop.placement terminal
     #   docker exec hermes-gateway hermes config set browser.headed true
     #   docker exec hermes-gateway hermes computer-use screen status
