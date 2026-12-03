@@ -33,7 +33,7 @@
 services:
 
   dnclient:
-    image: definednet/dnclient:1.0.1
+    image: definednet/dnclient:1.1.0
     container_name: nebula
     network_mode: host
     # Root (no user:): NET_ADMIN only takes effect for uid 0. The tun device

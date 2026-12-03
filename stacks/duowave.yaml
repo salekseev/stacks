@@ -45,7 +45,7 @@
 
 services:
   gateway:
-    image: ghcr.io/salekseev/duowave-gateway:0.20.0-vendor@sha256:a11f8f8d73144fd704f07d3ffd5eddbb839811ba7414c4b3e9d4f6fbc8f196a4
+    image: ghcr.io/salekseev/duowave-gateway:0.22.0-vendor@sha256:e3493ef590906b9d4ffb2aeab82e1b2772d33a4aad0ab15794ffe80192b308eb
     container_name: duowave-gateway
     restart: unless-stopped
     # shared-services is how this service reaches codex-lb and
