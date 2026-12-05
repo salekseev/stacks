@@ -6,7 +6,7 @@
 # original binary is kept next to it as chrome.orig. Hermes adds --no-sandbox itself in containers.
 # Published as ghcr.io/salekseev/hermes-sandbox:<base tag>-chrome by .github/workflows/hermes-sandbox-image.yml.
 # Chrome is whatever "stable" is at build time (amd64 only: Google ships no Linux arm64 Chrome).
-FROM nousresearch/hermes-sandbox:v0.23.4-desktop
+FROM nousresearch/hermes-sandbox:v0.23.6-desktop
 
 USER root
 RUN apt-get update \
