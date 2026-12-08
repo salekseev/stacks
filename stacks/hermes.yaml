@@ -6,25 +6,30 @@
 #   Hardcoded in compose (non-secret):
 #     HERMES_TUNNEL_ID = 0a0fe09f-7724-4e7e-9ad8-0326b70fa07f (Cloudflare tunnel UUID, inline below)
 #   /opt/data/.env on-disk (gateway-only secrets; written to /mnt/spool/apps/data/hermes/gateway/.env):
-#     ANTHROPIC_TOKEN                   - Claude OAuth setup-token (sk-ant-oat-...)
 #     HERMES_DASHBOARD_OIDC_ISSUER        - CF Access Generic OIDC SaaS issuer (.../cdn-cgi/access/sso/oidc/<app-id>)
 #     HERMES_DASHBOARD_OIDC_CLIENT_ID     - CF Access SaaS-OIDC client id (== app-id)
 #     HERMES_DASHBOARD_OIDC_CLIENT_SECRET - CF Access SaaS-OIDC client secret
 #     HINDSIGHT_API_KEY                 - Hindsight tenant key (== server HINDSIGHT_API_TENANT_API_KEY)
 #     OP_SERVICE_ACCOUNT_TOKEN          - 1Password service account (scoped read-only to hermes vault)
 #     CODEX_LB_API_KEY                  - this stack's codex-lb API key (see "Model gateways" below)
-#     CLIPROXYAPI_API_KEY               - a key from cliproxyapi's access.api-keys
+#     CLIPROXYAPI_API_KEY               - Hermes' own key in cliproxyapi's access.api-keys
 # Model gateways: the gateway process (not the dind sandbox) makes the model calls, and it is on
-# shared-services, so codex-lb and cliproxyapi resolve by name with no compose change. Add them once
-# in /opt/data/config.yaml; key_env points at the /opt/data/.env entries above:
-#   custom_providers:
-#     - name: codex-lb
-#       base_url: http://codex-lb:2455/v1
-#       key_env: CODEX_LB_API_KEY
-#     - name: cliproxyapi
-#       base_url: http://cliproxyapi:8317/v1
-#       key_env: CLIPROXYAPI_API_KEY
-# then pick one with `hermes model` (or `/model`). Model names come from each gateway's /v1/models.
+# shared-services, so codex-lb and cliproxyapi resolve by name with no compose change. There is no
+# direct Anthropic provider: Claude comes through cliproxyapi, and ANTHROPIC_TOKEN must stay out of
+# .env (it preempts model.provider; `hermes auth remove anthropic` also suppresses re-seeding it).
+# In /opt/data/config.yaml (v1 format; key_env points at the /opt/data/.env entries above):
+#   model:      {provider: codex-lb, default: gpt-6.1-sol, base_url: http://codex-lb:2455/v1,
+#                key_env: CODEX_LB_API_KEY, api_mode: codex_responses}
+#   providers:
+#     codex-lb:    {name: codex-lb, base_url: http://codex-lb:2455/v1, key_env: CODEX_LB_API_KEY,
+#                   api_mode: codex_responses, model: gpt-6.1-sol, discover_models: true}
+#     cliproxyapi: {name: cliproxyapi, base_url: http://cliproxyapi:8317/v1, key_env: CLIPROXYAPI_API_KEY,
+#                   api_mode: chat_completions, model: claude-fable-5-1, discover_models: true}
+#   moa: reference_models/aggregator use provider cliproxyapi, model claude-fable-5-1
+# Set them with `hermes config set`, not the Webapp's endpoint form: saving a pasted key there
+# stores it under its own HERMES_PROVIDER_<NAME>_<hash>_API_KEY instead of the key_env above, and
+# its Test button sends no saved key, so a 401 on /v1/models falls back to the gateway's dashboard
+# HTML and reports a "SPA catch-all". Model names come from each gateway's /v1/models.
 # Speech recognition (voice notes): the shared GigaAM server, stacks/gigaam.yaml, also on
 # shared-services. Set once (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.3):
 #   docker exec hermes-gateway hermes config set stt.enabled true
@@ -77,7 +82,6 @@ services:
       #   HERMES_DASHBOARD_OIDC_ISSUER, HERMES_DASHBOARD_OIDC_CLIENT_ID, HERMES_DASHBOARD_OIDC_CLIENT_SECRET
       # NEVER set HERMES_DASHBOARD_INSECURE (no-op since June-2026 hardening; keep absent).
       # Do NOT set HERMES_DASHBOARD_OAUTH_CLIENT_ID (that selects the wrong `nous` provider).
-      # ANTHROPIC_TOKEN is set in /opt/data/.env (not Portainer) — gateway-only secret.
       # Phase-2 Hindsight semantic memory — AUGMENTS (does not replace) built-in Markdown memory.
       # Reaches the self-hosted hindsight dataplane by container name over the shared-services net.
       # api_url carries /api (server HINDSIGHT_API_BASE_PATH); the REST client appends /v1/... .

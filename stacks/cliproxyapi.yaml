@@ -12,6 +12,8 @@
 # Wired today: hindsight's failover member 1 (stacks/hindsight.yaml) uses the
 # Groq openai-compatibility provider defined in config.yaml, not the Google
 # accounts. Removing that provider or hindsight's client key breaks its failover.
+# Hermes (stacks/hermes.yaml) has its own client key (CLIPROXYAPI_API_KEY in its .env) and gets
+# all of its Claude models here, with no direct Anthropic provider.
 # Machines on the Nebula overlay tagged access:cpa call
 #   http://[fdef:c0:c0:9189:b06a:11df:1076:327c]:8317     (Claude Code: ANTHROPIC_BASE_URL; one key per machine)
 #
