@@ -175,7 +175,7 @@ services:
 
   cloudflared:
     restart: unless-stopped
-    image: cloudflare/cloudflared:2026.11.2
+    image: cloudflare/cloudflared:2026.12.0
     container_name: hermes-cloudflared
     hostname: hermes-cloudflared
     command: --config /etc/cloudflared/config.yml tunnel run

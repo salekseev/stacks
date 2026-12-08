@@ -129,7 +129,7 @@ services:
       - cpa-edge
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.11.2
+    image: cloudflare/cloudflared:2026.12.0
     container_name: cliproxyapi-cloudflared
     hostname: cliproxyapi-cloudflared
     command: --config /etc/cloudflared/config.yml tunnel run

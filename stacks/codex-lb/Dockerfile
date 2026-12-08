@@ -17,7 +17,7 @@
 
 FROM ghcr.io/soju06/codex-lb:1.24.0@sha256:ba5598aaa70f7acf74a958139037604621ec2582a7fb5fe1e870f08bece807d6 AS base
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS patched
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS patched
 COPY --from=base /app/app/core/openai/chat_requests.py /src/app/core/openai/chat_requests.py
 COPY patches/2692-chat-tool-strict-default.patch /src/fix.patch
 RUN apk add --no-cache patch && cd /src && patch -p1 < fix.patch
