@@ -40,8 +40,16 @@ services:
 
   hermes-gateway:
     restart: unless-stopped
-    # First-party agent daemon. `gateway run` serves (HERMES_DASHBOARD=1) the dashboard on :9119 as a co-resident s6-rc service. s6 supervises
-    # both, so a mis-start restarts in-container (no Docker crash-loop).
+    # First-party agent daemon, supervised by s6 so a mis-start restarts in-container (no Docker
+    # crash-loop). Since v1 the gateway itself serves the browser UI (the Webapp, i.e. Hermes Desktop
+    # in a browser) on :9119; the old s6 `dashboard` slot (HERMES_DASHBOARD=1) is deprecated and is
+    # left off, since it would also want :9119. The Webapp is configured in config.yaml only, set once:
+    #   docker exec hermes-gateway hermes config set webapp.enabled true
+    #   docker exec hermes-gateway hermes config set webapp.host 0.0.0.0
+    #   docker exec hermes-gateway hermes config set webapp.port 9119
+    #   docker exec hermes-gateway hermes config set webapp.public_url https://hermes.alekseev.us
+    # webapp.public_url is required: the Webapp ignores HERMES_DASHBOARD_PUBLIC_URL, and without it
+    # the OIDC callback is built from the tunnel's internal Host. Check with `hermes webapp --status`.
     # stacks/hermes-gateway/Dockerfile: nousresearch/hermes-agent plus the 1Password CLI, published
     # by CI as <hermes tag>-op<op version>. Hermes resolves op:// references in this process and never
     # installs op itself. op needs mode-600 session files in TMPDIR: see stacks/AGENTS.md.
@@ -62,12 +70,9 @@ services:
       # /opt/data (HERMES_HOME) is chowned to this uid/gid by the image's s6 init.
       - HERMES_UID=1000
       - HERMES_GID=1000
-      # First-party dashboard — fail-closed on a non-loopback bind. Auth = native OIDC (self_hosted
-      # provider) against Cloudflare Access as a Generic OIDC SaaS IdP. No basic-auth, no edge Access.
-      - HERMES_DASHBOARD=1
-      - HERMES_DASHBOARD_HOST=0.0.0.0
-      - HERMES_DASHBOARD_PORT=9119
-      - HERMES_DASHBOARD_PUBLIC_URL=https://hermes.alekseev.us
+      # Webapp sign-in: fail-closed on the 0.0.0.0 bind. Auth = native OIDC (the dashboard's
+      # self_hosted provider, which the Webapp reuses) against Cloudflare Access as a Generic OIDC SaaS
+      # IdP; the callback is still {public_url}/auth/callback. No basic-auth, no edge Access.
       # OIDC config lives in /opt/data/.env (gateway-only), provisioned on the host:
       #   HERMES_DASHBOARD_OIDC_ISSUER, HERMES_DASHBOARD_OIDC_CLIENT_ID, HERMES_DASHBOARD_OIDC_CLIENT_SECRET
       # NEVER set HERMES_DASHBOARD_INSECURE (no-op since June-2026 hardening; keep absent).
