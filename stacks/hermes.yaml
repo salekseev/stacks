@@ -9,7 +9,11 @@
 #     HERMES_DASHBOARD_OIDC_ISSUER        - CF Access Generic OIDC SaaS issuer (.../cdn-cgi/access/sso/oidc/<app-id>)
 #     HERMES_DASHBOARD_OIDC_CLIENT_ID     - CF Access SaaS-OIDC client id (== app-id)
 #     HERMES_DASHBOARD_OIDC_CLIENT_SECRET - CF Access SaaS-OIDC client secret
-#     HINDSIGHT_API_KEY                 - Hindsight tenant key (== server HINDSIGHT_API_TENANT_API_KEY)
+#     HERMES_DASHBOARD_OIDC_SCOPES        - "openid profile email offline_access" (not secret). Access issues
+#                                           a refresh token only when offline_access is requested (and the
+#                                           app has Refresh tokens on); without one every sign-in ends when
+#                                           the 5-minute ID token expires.
+#     HINDSIGHT_API_KEY                - Hindsight tenant key (== server HINDSIGHT_API_TENANT_API_KEY)
 #     OP_SERVICE_ACCOUNT_TOKEN          - 1Password service account (scoped read-only to hermes vault)
 #     CODEX_LB_API_KEY                  - this stack's codex-lb API key (see "Model gateways" below)
 #     CLIPROXYAPI_API_KEY               - Hermes' own key in cliproxyapi's access.api-keys
@@ -79,7 +83,8 @@ services:
       # self_hosted provider, which the Webapp reuses) against Cloudflare Access as a Generic OIDC SaaS
       # IdP; the callback is still {public_url}/auth/callback. No basic-auth, no edge Access.
       # OIDC config lives in /opt/data/.env (gateway-only), provisioned on the host:
-      #   HERMES_DASHBOARD_OIDC_ISSUER, HERMES_DASHBOARD_OIDC_CLIENT_ID, HERMES_DASHBOARD_OIDC_CLIENT_SECRET
+      #   HERMES_DASHBOARD_OIDC_ISSUER, HERMES_DASHBOARD_OIDC_CLIENT_ID, HERMES_DASHBOARD_OIDC_CLIENT_SECRET,
+      #   HERMES_DASHBOARD_OIDC_SCOPES (must include offline_access, or sessions last 5 minutes)
       # NEVER set HERMES_DASHBOARD_INSECURE (no-op since June-2026 hardening; keep absent).
       # Do NOT set HERMES_DASHBOARD_OAUTH_CLIENT_ID (that selects the wrong `nous` provider).
       # Phase-2 Hindsight semantic memory — AUGMENTS (does not replace) built-in Markdown memory.
