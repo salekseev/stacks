@@ -105,10 +105,10 @@ Single service: `searxng` (`container_name: searxng`, `hostname: searxng`).
   entrypoint:
     - sh
     - -c
-    - set -a; . /run/secrets/searxng_env; set +a; exec /usr/local/searxng/entrypoint.sh
+    - set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh
   ```
   The file sets `SEARXNG_SECRET=<64-hex>` (SearXNG's real env var; crw's reference compose uses `SEARXNG_SECRET_KEY`, which SearXNG ignores).
-- **Hardening & resources:** `user: "977:977"`, `read_only: true`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `tmpfs` for `/tmp` (`uid=977,gid=977,mode=1777,size=64m`) and `/var/cache/searxng` (`uid=977,gid=977,mode=0755,size=128m`), `mem_limit: 512m`, `memswap_limit: 512m`, `pids_limit: 256`. *(verify `entrypoint.sh` boots cleanly as `977:977` with read-only rootfs and inline config mount)*
+- **Hardening & resources:** `user: "977:977"`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `tmpfs` for `/tmp` (`uid=977,gid=977,mode=1777,size=64m`) and `/var/cache/searxng` (`uid=977,gid=977,mode=0755,size=128m`), `mem_limit: 512m`, `memswap_limit: 512m`, `pids_limit: 256`. `read_only: true` is omitted because Docker Compose v2.33+ rejects inline `configs: content:` on read-only services (matching every other inline-config service in this repo; app and OS paths are root-owned and unwritable to UID 977). *(verify `entrypoint.sh` boots cleanly as `977:977` with the inline config mount)*
 - **Healthcheck:** `wget -q --spider http://127.0.0.1:8080/healthz`, interval `15s`, timeout `5s`, retries `5`, `start_period: 15s`.
 - **Networks:**
   - `web-tools` (`name: web-tools`, `internal: true`, `enable_ipv6: false`, `subnet: 172.31.255.192/27`, `ip_range: 172.31.255.208/28`), static `ipv4_address: 172.31.255.200`
@@ -138,9 +138,9 @@ Three services: `crw`, `lightpanda`, `chrome`.
   entrypoint:
     - sh
     - -c
-    - set -a; . /run/secrets/crw_env; set +a; exec crw-server
+    - set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server
   ```
-- **Hardening & resources:** `user: "568:568"` *(verify PDF sandbox children run cleanly non-root; if not, drop `user:` while keeping `cap_drop: [ALL]` and `no-new-privileges:true`, and record why)*, `read_only: true`, `tmpfs: [/tmp:uid=568,gid=568,mode=1777,size=256m]`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `mem_limit: 2g`, `memswap_limit: 2g`, `pids_limit: 512`.
+- **Hardening & resources:** `user: "568:568"` *(verify PDF sandbox children run cleanly non-root; if not, drop `user:` while keeping `cap_drop: [ALL]` and `no-new-privileges:true`, and record why)*, `tmpfs: [/tmp:uid=568,gid=568,mode=1777,size=256m]`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `mem_limit: 2g`, `memswap_limit: 2g`, `pids_limit: 512`. `read_only: true` is omitted because Docker Compose v2.33+ rejects inline `configs: content:` on read-only services.
 - **Healthcheck:** `bash -c "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"` (runtime stage is `debian:bookworm-slim` without curl/wget; matches `stacks/cliproxyapi.yaml`).
 - **Depends on:** `lightpanda` (`service_healthy`), `chrome` (`service_healthy`).
 - **Networks:** `web-tools` (`external: true`, `ipv4_address: 172.31.255.201`), `shared-services` (`external: true`), `crw-browsers`.

@@ -171,7 +171,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - set -a; . /run/secrets/searxng_env; set +a; exec /usr/local/searxng/entrypoint.sh
+      - set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh
     secrets:
       - searxng_env
     environment:
@@ -185,7 +185,8 @@ services:
         mode: 0440
     expose:
       - "8080"
-    read_only: true
+    # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
+    # on read-only services; UID 977 cannot write to root-owned app/OS paths.
     cap_drop:
       - ALL
     security_opt:
@@ -260,13 +261,13 @@ networks:
 ```bash
 cd /home/salekseev/src/github.com/salekseev/stacks
 docker compose -f stacks/searxng.yaml config -q && echo "valid"
-docker compose -f stacks/searxng.yaml config --format json | python3 - <<'PY'
+docker compose -f stacks/searxng.yaml config --format json | python3 -c '
 import json, sys
 cfg = json.load(sys.stdin)
 svc = cfg["services"]["searxng"]
 assert "ports" not in svc, "must not publish host ports"
 assert svc["user"] == "977:977"
-assert svc["read_only"] is True
+assert "read_only" not in svc, "read_only conflicts with inline configs in Compose v2.33+"
 assert svc["cap_drop"] == ["ALL"]
 assert svc["networks"]["web-tools"]["ipv4_address"] == "172.31.255.200"
 net = cfg["networks"]["web-tools"]
@@ -276,7 +277,7 @@ assert net["enable_ipv6"] is False
 assert net["ipam"]["config"][0]["subnet"] == "172.31.255.192/27"
 assert net["ipam"]["config"][0]["ip_range"] == "172.31.255.208/28"
 print("searxng assertions passed")
-PY
+'
 ```
 Expected: `valid`, then `searxng assertions passed`.
 
@@ -338,7 +339,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - set -a; . /run/secrets/crw_env; set +a; exec crw-server
+      - set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server
     secrets:
       - crw_env
     environment:
@@ -357,7 +358,8 @@ services:
         condition: service_healthy
       chrome:
         condition: service_healthy
-    read_only: true
+    # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
+    # on read-only services; UID 568 cannot write to root-owned app/OS paths.
     tmpfs:
       - /tmp:uid=568,gid=568,mode=1777,size=256m
     cap_drop:
@@ -524,11 +526,12 @@ networks:
 ```bash
 cd /home/salekseev/src/github.com/salekseev/stacks
 docker compose -f stacks/crw.yaml config -q && echo "valid"
-docker compose -f stacks/crw.yaml config --format json | python3 - <<'PY'
+docker compose -f stacks/crw.yaml config --format json | python3 -c '
 import json, sys, tomllib
 cfg = json.load(sys.stdin)
 for name, svc in cfg["services"].items():
     assert "ports" not in svc, f"{name} must not publish host ports"
+assert "read_only" not in cfg["services"]["crw"], "read_only conflicts with inline configs in Compose v2.33+"
 assert sorted(cfg["services"]["crw"]["networks"]) == ["crw-browsers", "shared-services", "web-tools"]
 assert cfg["services"]["crw"]["networks"]["web-tools"]["ipv4_address"] == "172.31.255.201"
 assert sorted(cfg["services"]["lightpanda"]["networks"]) == ["crw-browsers"]
@@ -545,7 +548,7 @@ assert toml["extraction"]["llm"]["model"] == "gpt-6-luna"
 assert "api_key" not in toml["extraction"]["llm"]
 assert toml["extraction"]["llm_fallback"]["enable"] is False
 print("crw assertions passed")
-PY
+'
 ```
 Expected: `valid`, then `crw assertions passed`.
 
@@ -679,7 +682,7 @@ ssh silverstone.local 'sudo -n docker ps --filter name=searxng --filter name=crw
 Expected: `searxng`, `crw`, `crw-lightpanda`, `crw-chrome` all `Up ... (healthy)`, with no host port bindings (`0.0.0.0:...->` absent).
 
 **Troubleshooting fallbacks if a container fails to start:**
-- If `searxng` logs permission errors under `user: "977:977"` or `read_only: true`, inspect `sudo -n docker logs --tail 60 searxng`. Adjust ownership/tmpfs, commit a fix PR, and record the deviation for Task 11.
+- If `searxng` logs permission errors under `user: "977:977"`, inspect `sudo -n docker logs --tail 60 searxng`. Adjust ownership/tmpfs, commit a fix PR, and record the deviation for Task 11.
 - If `crw` fails PDF sandboxing or startup under `user: "568:568"`, inspect `sudo -n docker logs --tail 60 crw`. Fall back to removing `user:` while keeping `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]` (spec §4.2), commit a fix PR, and record why.
 
 - [ ] **Step 2: Verify `web-tools` properties and container network memberships**
@@ -979,7 +982,7 @@ git commit -m "feat(hermes): bake firecrawl-py into hermes-gateway image"
 cd /home/salekseev/src/github.com/salekseev/stacks
 docker compose -f stacks/hermes.yaml config -q && echo "hermes valid"
 docker compose -f stacks/nod.yaml config -q && echo "nod valid"
-docker compose -f stacks/hermes.yaml config --format json | python3 - <<'PY'
+docker compose -f stacks/hermes.yaml config --format json | python3 -c '
 import json, sys
 cfg = json.load(sys.stdin)
 gw = cfg["services"]["hermes-gateway"]
@@ -991,8 +994,8 @@ assert gw["environment"]["SEARXNG_URL"] == "http://searxng:8080"
 assert gw["environment"]["FIRECRAWL_API_URL"] == "http://crw:3000"
 assert cfg["networks"]["web-tools"]["external"] is True
 print("hermes assertions passed")
-PY
-docker compose -f stacks/nod.yaml config --format json | python3 - <<'PY'
+'
+docker compose -f stacks/nod.yaml config --format json | python3 -c '
 import json, sys
 cfg = json.load(sys.stdin)
 assert "web-tools" in cfg["services"]["server"]["networks"]
@@ -1001,7 +1004,7 @@ for name, svc in cfg["services"].items():
         assert "web-tools" not in (svc.get("networks") or {}), f"{name} must not join web-tools"
 assert cfg["networks"]["web-tools"]["external"] is True
 print("nod assertions passed")
-PY
+'
 ```
 Expected: `hermes valid`, `nod valid`, `hermes assertions passed`, `nod assertions passed`.
 
