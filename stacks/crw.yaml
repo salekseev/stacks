@@ -1,0 +1,215 @@
+# $schema: https://raw.githubusercontent.com/compose-spec/compose-spec/refs/heads/main/schema/compose-spec.json
+#
+# Self-hosted web scraper & Firecrawl-v2-compatible API (fastcrw/crw) with
+# Lightpanda (primary JS renderer) and headless Chrome (SPA fallback).
+# See docs/superpowers/specs/2026-12-09-web-tools-searxng-crw-design.md
+#
+# Consumers on `web-tools` (owned by stacks/searxng.yaml):
+#   - Nod (pi-web-access): http://crw:3000/firecrawl -> /firecrawl/v2/*
+#   - Hermes (firecrawl-py): http://crw:3000         -> /v2/* (deprecated alias; smoke-tested)
+#
+# LLM: [extraction.llm] calls codex-lb (http://codex-lb:2455/v1, gpt-6-luna)
+# over shared-services using a dedicated token-capped key. llm_fallback is OFF,
+# so the model runs only on explicit summary / structured-JSON / search-answer
+# requests (neither Hermes nor Nod triggers it on plain search/scrape).
+#
+# Isolation: only `crw` joins `web-tools` and `shared-services`. Both browser
+# containers sit on `crw-browsers` only. Lightpanda blocks private CIDRs at the
+# socket layer; crw checks resolved IPs on HTTP fetches and intercepts Chrome CDP
+# subresource requests (known accepted gap: Chrome websockets/web workers can
+# still reach LAN targets — follow-up egress firewall sidecar in spec §11).
+#
+# Host state (stateless — no data dataset; only one secret env file):
+#   /mnt/spool/apps/config/crw/env  1000:568 0640 -> CRW_EXTRACTION__LLM__API_KEY
+
+services:
+
+  crw:
+    image: ghcr.io/fastcrw/crw:0.55.0
+    container_name: crw
+    hostname: crw
+    user: "568:568"
+    # env_file: fails inside Portainer; defer secret path to Docker daemon.
+    entrypoint:
+      - sh
+      - -c
+      - 'set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server'
+    secrets:
+      - crw_env
+    environment:
+      RUST_LOG: info
+      CRW_CONFIG: /etc/crw/config
+    configs:
+      - source: crw_config
+        target: /etc/crw/config.toml
+        uid: "568"
+        gid: "568"
+        mode: 0440
+    expose:
+      - "3000"
+    depends_on:
+      lightpanda:
+        condition: service_healthy
+      chrome:
+        condition: service_healthy
+    # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
+    # on read-only services; UID 568 cannot write to root-owned app/OS paths.
+    tmpfs:
+      - /tmp:uid=568,gid=568,mode=1777,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 512
+    healthcheck:
+      # Debian bookworm-slim image without curl/wget: probe /health via bash /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      web-tools:
+        ipv4_address: 172.31.255.201
+      shared-services: {}
+      crw-browsers: {}
+
+  lightpanda:
+    image: lightpanda/browser:1.0.4@sha256:a9d899882899802bc3a6b82622a7ca394f8e1b828452869a0965d2e5097e6116
+    container_name: crw-lightpanda
+    hostname: crw-lightpanda
+    environment:
+      LIGHTPANDA_DISABLE_TELEMETRY: "true"
+    command:
+      - "/bin/lightpanda"
+      - "serve"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "9222"
+      - "--log-level"
+      - "info"
+      - "--block-private-networks"
+      - "--block-cidrs"
+      - "0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,224.0.0.0/4,240.0.0.0/4,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,fc00::/7,fe80::/10,fec0::/10,ff00::/8,::/96,64:ff9b:1::/48,2002::/16"
+      - "--advertise-host"
+      - "crw-lightpanda"
+    mem_limit: 1g
+    memswap_limit: 1g
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - crw-browsers
+
+  chrome:
+    image: chromedp/headless-shell:latest@sha256:fe9b51771f64909f53ecc9386f2b459ffc671a829f780d8d55ae2b898ab2291f
+    container_name: crw-chrome
+    hostname: crw-chrome
+    shm_size: "2g"
+    command:
+      - "--remote-allow-origins=*"
+      - "--ignore-certificate-errors"
+      - "--disable-http2"
+      - "--disable-blink-features=AutomationControlled"
+    mem_limit: 2g
+    memswap_limit: 2g
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - crw-browsers
+
+configs:
+  crw_config:
+    content: |
+      # Layered on top of baked /app/config.default.toml; CRW_* env vars win.
+      # Renderer failover order: HTTP -> Lightpanda -> Chrome.
+
+      [request]
+      deadline_ms_default = 15000
+      auto_extend_deadline_for_ladder = true
+
+      [server]
+      rate_limit_rps = 0
+
+      [renderer]
+      http_timeout_ms = 4000
+      lightpanda_timeout_ms = 4000
+      chrome_timeout_ms = 30000
+      chrome_intercept_resources = true
+      chrome_nav_budget_ms = 12000
+      chrome_challenge_max_retries = 1
+      chrome_backend = "vanilla"
+      chrome_context_pool_enabled = true
+
+      [renderer.lightpanda]
+      ws_url = "ws://crw-lightpanda:9222/"
+
+      [renderer.chrome]
+      ws_url = "ws://crw-chrome:9222/"
+
+      # Sized for Chrome's 2 GB cap and two single-user agents (upstream's 8 needs 3 GB).
+      [renderer.chrome_pool]
+      size = 4
+      reserved_interactive_renders = 1
+
+      [search]
+      searxng_url = "http://searxng:8080"
+      query_expand = true
+      query_expand_variants = 3
+      answer_calibrated = true
+
+      [map.url_filter]
+      strip_tracking_params = true
+      drop_action_urls = true
+      gov_tld_drop_actions = false
+
+      [document]
+      enabled = true
+      max_pages = 0
+      attempt_scanned = false
+      max_upload_bytes = 52428800
+      upload_concurrency = 2
+      max_concurrent_parses = 2
+      parse_timeout_ms = 30000
+      max_decompressed_bytes = 104857600
+      sandbox = true
+      sandbox_memory_bytes = 536870912
+
+      [extraction.llm]
+      provider = "openai-compatible"
+      base_url = "http://codex-lb:2455/v1"
+      model = "gpt-6-luna"
+      max_tokens = 4096
+      max_concurrency = 4
+      timeout_ms = 60000
+
+      [extraction.llm_fallback]
+      enable = false
+
+secrets:
+  crw_env:
+    file: /mnt/spool/apps/config/crw/env
+
+networks:
+  # Owned by stacks/searxng.yaml (172.31.255.192/27, internal, IPv4-only).
+  web-tools:
+    external: true
+  # Created out-of-band on the host: `docker network create shared-services`.
+  # Only `crw` joins it, to reach codex-lb:2455/v1.
+  shared-services:
+    external: true
+  # crw <-> Lightpanda / Chrome, plus internet egress for browsers.
+  crw-browsers: {}
