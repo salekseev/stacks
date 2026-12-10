@@ -30,7 +30,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - set -a; . /run/secrets/searxng_env; set +a; exec /usr/local/searxng/entrypoint.sh
+      - 'set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh'
     secrets:
       - searxng_env
     environment:
@@ -44,7 +44,8 @@ services:
         mode: 0440
     expose:
       - "8080"
-    read_only: true
+    # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
+    # on read-only services; UID 977 cannot write to root-owned app/OS paths.
     cap_drop:
       - ALL
     security_opt:
