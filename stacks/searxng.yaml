@@ -45,7 +45,7 @@ services:
     expose:
       - "8080"
     # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
-    # on read-only services; UID 977 cannot write to root-owned app/OS paths.
+    # on read-only services; UID 977 cannot write to root-owned OS paths.
     cap_drop:
       - ALL
     security_opt:

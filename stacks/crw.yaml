@@ -37,7 +37,6 @@ services:
     secrets:
       - crw_env
     environment:
-      RUST_LOG: info
       CRW_CONFIG: /etc/crw/config
     configs:
       - source: crw_config
@@ -97,8 +96,13 @@ services:
       - "0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,224.0.0.0/4,240.0.0.0/4,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,fc00::/7,fe80::/10,fec0::/10,ff00::/8,::/96,64:ff9b:1::/48,2002::/16"
       - "--advertise-host"
       - "crw-lightpanda"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 1g
     memswap_limit: 1g
+    pids_limit: 512
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]
       interval: 30s
@@ -113,16 +117,22 @@ services:
     image: chromedp/headless-shell:latest@sha256:fe9b51771f64909f53ecc9386f2b459ffc671a829f780d8d55ae2b898ab2291f
     container_name: crw-chrome
     hostname: crw-chrome
+    init: true
     shm_size: "2g"
     command:
       - "--remote-allow-origins=*"
       - "--ignore-certificate-errors"
       - "--disable-http2"
       - "--disable-blink-features=AutomationControlled"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 2g
     memswap_limit: 2g
+    pids_limit: 1024
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222 && printf 'GET /json/version HTTP/1.0\\r\\nHost: 127.0.0.1:9222\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 30s
       timeout: 5s
       retries: 3

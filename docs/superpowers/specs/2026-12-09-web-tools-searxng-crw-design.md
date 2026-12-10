@@ -105,10 +105,10 @@ Single service: `searxng` (`container_name: searxng`, `hostname: searxng`).
   entrypoint:
     - sh
     - -c
-    - set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh
+    - 'set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh'
   ```
   The file sets `SEARXNG_SECRET=<64-hex>` (SearXNG's real env var; crw's reference compose uses `SEARXNG_SECRET_KEY`, which SearXNG ignores).
-- **Hardening & resources:** `user: "977:977"`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `tmpfs` for `/tmp` (`uid=977,gid=977,mode=1777,size=64m`) and `/var/cache/searxng` (`uid=977,gid=977,mode=0755,size=128m`), `mem_limit: 512m`, `memswap_limit: 512m`, `pids_limit: 256`. `read_only: true` is omitted because Docker Compose v2.33+ rejects inline `configs: content:` on read-only services (matching every other inline-config service in this repo; app and OS paths are root-owned and unwritable to UID 977). *(verify `entrypoint.sh` boots cleanly as `977:977` with the inline config mount)*
+- **Hardening & resources:** `user: "977:977"`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `tmpfs` for `/tmp` (`uid=977,gid=977,mode=1777,size=64m`) and `/var/cache/searxng` (`uid=977,gid=977,mode=0755,size=128m`), `mem_limit: 512m`, `memswap_limit: 512m`, `pids_limit: 256`. `read_only: true` is omitted because Docker Compose v2.33+ rejects inline `configs: content:` on read-only services (matching every other inline-config service in this repo; root-owned OS paths remain unwritable to UID 977). *(verify `entrypoint.sh` boots cleanly as `977:977` with the inline config mount)*
 - **Healthcheck:** `wget -q --spider http://127.0.0.1:8080/healthz`, interval `15s`, timeout `5s`, retries `5`, `start_period: 15s`.
 - **Networks:**
   - `web-tools` (`name: web-tools`, `internal: true`, `enable_ipv6: false`, `subnet: 172.31.255.192/27`, `ip_range: 172.31.255.208/28`), static `ipv4_address: 172.31.255.200`
@@ -120,7 +120,7 @@ Three services: `crw`, `lightpanda`, `chrome`.
 
 **`crw`** (`container_name: crw`, `hostname: crw`)
 - **Image:** `ghcr.io/fastcrw/crw:0.55.0` (or newest verified release at implementation time).
-- **Config:** inline Compose `configs:` mounted at `/etc/crw/config.toml` (`uid: "568"`, `gid: "568"`, `mode: 0440`), selected via `CRW_CONFIG: /etc/crw/config` (and `RUST_LOG: info`). Carries upstream's `config.docker.toml` defaults adapted for silverstone:
+- **Config:** inline Compose `configs:` mounted at `/etc/crw/config.toml` (`uid: "568"`, `gid: "568"`, `mode: 0440`), selected via `CRW_CONFIG: /etc/crw/config` (`RUST_LOG` is left unset so `crw-server` keeps its default `info,html5ever=error` filter). Carries upstream's `config.docker.toml` defaults adapted for silverstone:
   - `[request]`: `deadline_ms_default = 15000`, `auto_extend_deadline_for_ladder = true`
   - `[server]`: `rate_limit_rps = 0`
   - `[renderer]`: `http_timeout_ms = 4000`, `lightpanda_timeout_ms = 4000`, `chrome_timeout_ms = 30000`, `chrome_intercept_resources = true`, `chrome_nav_budget_ms = 12000`, `chrome_challenge_max_retries = 1`, `chrome_backend = "vanilla"`, `chrome_context_pool_enabled = true`
@@ -138,7 +138,7 @@ Three services: `crw`, `lightpanda`, `chrome`.
   entrypoint:
     - sh
     - -c
-    - set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server
+    - 'set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server'
   ```
 - **Hardening & resources:** `user: "568:568"` *(verify PDF sandbox children run cleanly non-root; if not, drop `user:` while keeping `cap_drop: [ALL]` and `no-new-privileges:true`, and record why)*, `tmpfs: [/tmp:uid=568,gid=568,mode=1777,size=256m]`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `mem_limit: 2g`, `memswap_limit: 2g`, `pids_limit: 512`. `read_only: true` is omitted because Docker Compose v2.33+ rejects inline `configs: content:` on read-only services.
 - **Healthcheck:** `bash -c "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"` (runtime stage is `debian:bookworm-slim` without curl/wget; matches `stacks/cliproxyapi.yaml`).
@@ -149,13 +149,13 @@ Three services: `crw`, `lightpanda`, `chrome`.
 - **Image:** `lightpanda/browser:1.0.4@sha256:a9d899882899802bc3a6b82622a7ca394f8e1b828452869a0965d2e5097e6116` (release crw is tested against).
 - **Environment:** `LIGHTPANDA_DISABLE_TELEMETRY: "true"`.
 - **Command:** `/bin/lightpanda serve --host 0.0.0.0 --port 9222 --log-level info --block-private-networks --block-cidrs "0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,224.0.0.0/4,240.0.0.0/4,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,fc00::/7,fe80::/10,fec0::/10,ff00::/8,::/96,64:ff9b:1::/48,2002::/16" --advertise-host crw-lightpanda` (`--advertise-host` must match `ws_url`).
-- **Limits & health:** `restart: unless-stopped`, `mem_limit: 1g`, `memswap_limit: 1g`, bash `/dev/tcp/127.0.0.1/9222` healthcheck.
+- **Hardening, limits & health:** `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `mem_limit: 1g`, `memswap_limit: 1g`, `pids_limit: 512`, `restart: unless-stopped`, bash `/dev/tcp/127.0.0.1/9222` healthcheck.
 - **Networks:** `crw-browsers` only.
 
 **`chrome`** (`container_name: crw-chrome`, `hostname: crw-chrome`)
 - **Image:** `chromedp/headless-shell:latest@sha256:<digest>` (pinned by digest at implementation time).
 - **Command:** `--remote-allow-origins=*`, `--ignore-certificate-errors`, `--disable-http2`, `--disable-blink-features=AutomationControlled`.
-- **Limits & health:** `restart: unless-stopped`, `shm_size: "2g"`, `mem_limit: 2g`, `memswap_limit: 2g`, bash `/dev/tcp/127.0.0.1/9222` healthcheck.
+- **Hardening, limits & health:** `init: true`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `shm_size: "2g"`, `mem_limit: 2g`, `memswap_limit: 2g`, `pids_limit: 1024`, `restart: unless-stopped`, bash `/dev/tcp/127.0.0.1/9222` HTTP `GET /json/version` healthcheck (requires both `socat` and `headless-shell`).
 - **Networks:** `crw-browsers` only.
 
 ### 4.3 Renovate (`renovate.json`)

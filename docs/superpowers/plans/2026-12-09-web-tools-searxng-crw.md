@@ -171,7 +171,7 @@ services:
     entrypoint:
       - sh
       - -c
-      - set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh
+      - 'set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh'
     secrets:
       - searxng_env
     environment:
@@ -186,7 +186,7 @@ services:
     expose:
       - "8080"
     # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
-    # on read-only services; UID 977 cannot write to root-owned app/OS paths.
+    # on read-only services; UID 977 cannot write to root-owned OS paths.
     cap_drop:
       - ALL
     security_opt:
@@ -339,11 +339,10 @@ services:
     entrypoint:
       - sh
       - -c
-      - set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server
+      - 'set -a; . /run/secrets/crw_env; set +a; : "$${CRW_EXTRACTION__LLM__API_KEY:?CRW_EXTRACTION__LLM__API_KEY not set}"; exec crw-server'
     secrets:
       - crw_env
     environment:
-      RUST_LOG: info
       CRW_CONFIG: /etc/crw/config
     configs:
       - source: crw_config
@@ -403,8 +402,13 @@ services:
       - "0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,224.0.0.0/4,240.0.0.0/4,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,fc00::/7,fe80::/10,fec0::/10,ff00::/8,::/96,64:ff9b:1::/48,2002::/16"
       - "--advertise-host"
       - "crw-lightpanda"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 1g
     memswap_limit: 1g
+    pids_limit: 512
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]
       interval: 30s
@@ -419,16 +423,22 @@ services:
     image: chromedp/headless-shell:latest@sha256:fe9b51771f64909f53ecc9386f2b459ffc671a829f780d8d55ae2b898ab2291f
     container_name: crw-chrome
     hostname: crw-chrome
+    init: true
     shm_size: "2g"
     command:
       - "--remote-allow-origins=*"
       - "--ignore-certificate-errors"
       - "--disable-http2"
       - "--disable-blink-features=AutomationControlled"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 2g
     memswap_limit: 2g
+    pids_limit: 1024
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222 && printf 'GET /json/version HTTP/1.0\\r\\nHost: 127.0.0.1:9222\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -532,6 +542,15 @@ cfg = json.load(sys.stdin)
 for name, svc in cfg["services"].items():
     assert "ports" not in svc, f"{name} must not publish host ports"
 assert "read_only" not in cfg["services"]["crw"], "read_only conflicts with inline configs in Compose v2.33+"
+assert "RUST_LOG" not in (cfg["services"]["crw"].get("environment") or {})
+assert cfg["services"]["lightpanda"]["cap_drop"] == ["ALL"]
+assert cfg["services"]["lightpanda"]["security_opt"] == ["no-new-privileges:true"]
+assert cfg["services"]["lightpanda"]["pids_limit"] == 512
+assert cfg["services"]["chrome"]["init"] is True
+assert cfg["services"]["chrome"]["cap_drop"] == ["ALL"]
+assert cfg["services"]["chrome"]["security_opt"] == ["no-new-privileges:true"]
+assert cfg["services"]["chrome"]["pids_limit"] == 1024
+assert "/json/version" in cfg["services"]["chrome"]["healthcheck"]["test"][-1]
 assert sorted(cfg["services"]["crw"]["networks"]) == ["crw-browsers", "shared-services", "web-tools"]
 assert cfg["services"]["crw"]["networks"]["web-tools"]["ipv4_address"] == "172.31.255.201"
 assert sorted(cfg["services"]["lightpanda"]["networks"]) == ["crw-browsers"]
