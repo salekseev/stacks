@@ -158,7 +158,7 @@ services:
     # whole data dir (which holds .env). If Hermes starts mounting another /opt/data directory, add it.
     # Camofox is gone (it left Hermes core in v0.23.x). browser_exec and computer_use both use
     # Hermes' own headed Chromium in this sandbox, so a human can take over from Hermes Desktop.
-    image: docker:29.10.1-dind
+    image: docker:29.10.2-dind
     container_name: hermes-dind
     hostname: dind
     privileged: true
