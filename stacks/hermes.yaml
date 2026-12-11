@@ -65,7 +65,7 @@ services:
     # Slim base tag: Bot Screen runs in the docker sandbox (dind below), not in this container, so the
     # -desktop packages (~930 MB) are not needed here. Upstream moved from calver (v2026.9.24) to
     # semver (v0.23.x); the docker image still ships the docker CLI (verified 2026-11-26).
-    image: ghcr.io/salekseev/hermes-gateway:v1.0.0-op2.43.0-hs1.3.1
+    image: ghcr.io/salekseev/hermes-gateway:v1.0.1-op2.43.0-hs1.3.1
     container_name: hermes-gateway
     hostname: hermes-gateway
     command: gateway run
