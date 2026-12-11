@@ -123,6 +123,15 @@ If Hermes starts mounting another `/opt/data` directory (the log line is `Docker
 /opt/data/<x>`), add it to the `dind` volumes. Check with
 `docker exec hermes-dind ls /opt/data`: it should list those directories, not fail.
 
+**Named profiles (multiplexing).** Under `gateway.multiplex_profiles: true`, each named profile under
+`/opt/data/profiles/<name>` runs its own sandbox and bind-mounts its own subdirectories (`skills`,
+`cache`, `browser_screenshots`, `images`, `attachments`, `composer-pastes`, `sandboxes`, and
+optionally `bot-browser-profile`) from `/opt/data/profiles/<name>/...`. Add the same per-profile
+subdirectory mounts to `dind` in `stacks/hermes.yaml` (never the whole profile directory, which holds
+`.env`), apply the `cache/scratch` ZFS ACL above to `/mnt/spool/apps/data/hermes/gateway/profiles/<name>/cache/scratch`
+so `op` stays mode 600, and give `profiles/<name>/hindsight/config.json` its own `bank_id` (UI cloning
+copies `default`'s `bank_id` and `secrets.onepassword.env`).
+
 **Disk quota warning.** "Docker storage driver does not support per-container disk limits" is harmless:
 dind's `overlay2` has no XFS project quota. `terminal.container_disk: 0` stops the warning.
 
