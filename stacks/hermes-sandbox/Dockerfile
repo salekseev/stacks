@@ -4,6 +4,10 @@
 # $PLAYWRIGHT_BROWSERS_PATH/chromium-*/chrome-linux*/chrome (tools/bot_desktop/sandbox_host.py), so
 # Chrome is installed from Google's .deb and that path is replaced by a wrapper that execs it. The
 # original binary is kept next to it as chrome.orig. Hermes adds --no-sandbox itself in containers.
+# The wrapper also sets a US Eastern fallback TZ and enables SwiftShader WebGL + en-US locale +
+# --disable-blink-features=AutomationControlled: without hardware GPU passthrough Chrome 137+
+# blocklists WebGL1/WebGL2 by default, which causes Cloudflare Turnstile (e.g. home-barista.com) to
+# loop even during manual Bot Screen takeover (verified 2026-12-11).
 # Published as ghcr.io/salekseev/hermes-sandbox:<base tag>-chrome by .github/workflows/hermes-sandbox-image.yml.
 # Chrome is whatever "stable" is at build time (amd64 only: Google ships no Linux arm64 Chrome).
 FROM nousresearch/hermes-sandbox:v1.0.1-desktop
@@ -20,6 +24,10 @@ RUN apt-get update \
  && test -x "$1" \
  && for c in "$@"; do \
       mv "$c" "$c.orig" \
-      && printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable "$@"\n' > "$c" \
+      && printf '%s\n' \
+           '#!/bin/sh' \
+           'export TZ="${TZ:-America/New_York}"' \
+           'exec /usr/bin/google-chrome-stable --enable-unsafe-swiftshader --disable-blink-features=AutomationControlled --lang=en-US "$@"' \
+           > "$c" \
       && chmod 755 "$c"; \
     done
