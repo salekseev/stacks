@@ -178,6 +178,14 @@ profile files once the browser has run. Cookies then survive `docker rm` of the 
 Cloudflare ties it to the client's user agent and IP, so it does not transfer. Let a human clear it once in
 this profile.
 
+**Turnstile loops without WebGL / matching TZ.** Without GPU passthrough, Chrome 137+ blocklists WebGL1 and
+WebGL2 (`ContextResult::kFatalFailure: WebGL1/2 blocklisted`), and the sandbox defaults to `TZ=UTC` while
+silverstone egresses from `America/New_York`. Together those make Cloudflare Turnstile loop even during
+manual takeover. `stacks/hermes-sandbox/Dockerfile` wraps Chrome with `--enable-unsafe-swiftshader`,
+`--disable-blink-features=AutomationControlled`, `--lang=en-US`, and `TZ=${TZ:-America/New_York}`;
+`terminal.docker_env: { TZ: America/New_York }` is also set in profile `config.yaml` (verified 2026-12-11
+on `home-barista.com`).
+
 **Hermes running on your own computer** has a documented alternative: `browser.use_real_profile: true` in
 that machine's `~/.hermes/config.yaml` (Desktop: Capabilities > Tools > Browser > "Use My Real Browser
 Profile"). Hermes snapshots your default Chromium-family browser's active profile and drives the same
