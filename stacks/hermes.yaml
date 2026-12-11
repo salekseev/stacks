@@ -178,6 +178,16 @@ services:
       # and rmtree's it whenever a browser session starts with browser.use_real_profile off. A durable
       # profile there is deleted on the bot's next browser call (happened 2026-11-27).
       - /mnt/spool/apps/data/hermes/gateway/bot-browser-profile:/opt/data/bot-browser-profile
+      # Named profile 'jawa' (deal hunter) — same subset of subdirectories Hermes mounts into its
+      # sandbox (never the profile root, which holds .env).
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/skills:/opt/data/profiles/jawa/skills:ro
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/cache:/opt/data/profiles/jawa/cache
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/browser_screenshots:/opt/data/profiles/jawa/browser_screenshots:ro
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/images:/opt/data/profiles/jawa/images:ro
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/attachments:/opt/data/profiles/jawa/attachments:ro
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/composer-pastes:/opt/data/profiles/jawa/composer-pastes:ro
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/sandboxes:/opt/data/profiles/jawa/sandboxes
+      - /mnt/spool/apps/data/hermes/gateway/profiles/jawa/bot-browser-profile:/opt/data/profiles/jawa/bot-browser-profile
     healthcheck:
       test: ["CMD", "docker", "info"]
       interval: 15s
