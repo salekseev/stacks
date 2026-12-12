@@ -42,7 +42,7 @@
 services:
 
   cliproxyapi:
-    image: eceasy/cli-proxy-api:v8.1.20
+    image: eceasy/cli-proxy-api:v8.1.23
     container_name: cliproxyapi
     hostname: cliproxyapi
     user: "568:568"
