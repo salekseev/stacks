@@ -12,4 +12,4 @@
 FROM nousresearch/hermes-agent:v1.0.1
 COPY --from=1password/op:2.43.0 /usr/local/bin/op /usr/local/bin/op
 RUN uv="$(ls /opt/hermes/tools/uv-*/uv | head -n1)" \
- && "$uv" pip install --no-cache --python /opt/hermes/.venv/bin/python hindsight-client==1.3.1
+ && "$uv" pip install --no-cache --python /opt/hermes/.venv/bin/python hindsight-client==1.3.2
