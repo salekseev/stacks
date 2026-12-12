@@ -1,0 +1,115 @@
+# $schema: https://raw.githubusercontent.com/compose-spec/compose-spec/refs/heads/main/schema/compose-spec.json
+#
+# Self-hosted SearXNG metasearch engine for internal agents (Hermes, Nod, crw).
+# See docs/superpowers/specs/2026-12-09-web-tools-searxng-crw-design.md
+#
+# Agents only: no host ports, no Cloudflare tunnel, no Valkey, rate limiter off,
+# JSON output enabled (`?format=json`).
+#
+# Network ownership: this stack creates and owns the `web-tools` network
+# (internal, IPv4-only, 172.31.255.192/27). Deploy this stack before `crw`,
+# `hermes`, and `nod` join `web-tools` as `external: true`. Fixed IPs below the
+# dynamic range (`172.31.255.208/28`) let Nod's pi-web-access SSRF allowlist
+# name strictly two /32 addresses:
+#   172.31.255.200  searxng
+#   172.31.255.201  crw
+#
+# Host state (stateless — no data dataset; only one secret env file):
+#   /mnt/spool/apps/config/searxng/env  1000:977 0640 -> SEARXNG_SECRET
+
+services:
+
+  searxng:
+    image: searxng/searxng:latest@sha256:649ac027b32c7175cd21f7dfb52d2aac208a4366d8fdb5df9861320b8c377581
+    container_name: searxng
+    hostname: searxng
+    user: "977:977"
+    # env_file: is resolved at compose-parse time, which fails inside Portainer.
+    # A Docker secret defers the path to the daemon (same as nod, cliproxyapi).
+    # SearXNG reads SEARXNG_SECRET to override server.secret_key.
+    entrypoint:
+      - sh
+      - -c
+      - 'set -a; . /run/secrets/searxng_env; set +a; : "$${SEARXNG_SECRET:?SEARXNG_SECRET not set}"; exec /usr/local/searxng/entrypoint.sh'
+    secrets:
+      - searxng_env
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      FORCE_OWNERSHIP: "false"
+    configs:
+      - source: searxng_settings
+        target: /etc/searxng/settings.yml
+        uid: "977"
+        gid: "977"
+        mode: 0440
+    expose:
+      - "8080"
+    # No read_only: true — Docker Compose v2.33+ rejects inline configs (content:)
+    # on read-only services; UID 977 cannot write to root-owned OS paths.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:uid=977,gid=977,mode=1777,size=64m
+      - /var/cache/searxng:uid=977,gid=977,mode=0755,size=128m
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      web-tools:
+        ipv4_address: 172.31.255.200
+      searxng-egress: {}
+
+configs:
+  searxng_settings:
+    content: |
+      use_default_settings: true
+
+      general:
+        instance_name: "searxng"
+        privacypolicy_url: false
+        contact_url: false
+        donation_url: false
+
+      search:
+        safe_search: 0
+        autocomplete: ""
+        default_lang: "auto"
+        formats:
+          - html
+          - json
+
+      server:
+        limiter: false
+        public_instance: false
+        image_proxy: false
+        method: "GET"
+
+secrets:
+  searxng_env:
+    file: /mnt/spool/apps/config/searxng/env
+
+networks:
+  # Shared with crw, hermes-gateway, and nod-server (those declare external: true).
+  # Internal + IPv4-only: silverstone's daemon enables IPv6 on new bridges by
+  # default, which would hand out dynamic IPv6 addresses outside Nod's /32
+  # ssrf.allowRanges. Sits below cpa-edge (172.31.255.240/29) and codex-lb-edge
+  # (172.31.255.248/29) at the top of the 172.16.0.0/12 daemon pool.
+  web-tools:
+    name: web-tools
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.31.255.192/27
+          ip_range: 172.31.255.208/28
+  # Outbound internet access for querying upstream search engines.
+  searxng-egress: {}
