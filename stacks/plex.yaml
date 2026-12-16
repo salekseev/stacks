@@ -1,6 +1,6 @@
 services:
   plex:
-    image: plexinc/pms-docker:plexpass@sha256:4614f3835b33d4c0b66b575375a0ce2b8e651bf797ce25dc7af47c9e2398f857
+    image: plexinc/pms-docker:plexpass@sha256:cce1e4f5d511bc7838b2735406b3d407074b54e53324f36e9ff64660d49ffcd1
     container_name: plex
     ports:
       - 32400:32400/tcp
