@@ -33,25 +33,37 @@
     },
     {
       "customType": "regex",
-      "description": "the hermes gateway image is nousresearch/hermes-agent plus the 1Password CLI (stacks/hermes-gateway/Dockerfile), tagged <hermes tag>-op<op version>; track the hermes half so the tag in stacks/hermes.yaml moves in the same PR as the FROM line",
+      "description": "the hermes gateway image is nousresearch/hermes-agent plus the 1Password CLI, hindsight-client, and firecrawl-py (stacks/hermes-gateway/Dockerfile), tagged <hermes tag>-op<op version>-hs<hs version>-fc<fc version>; track the hermes segment so the tag in stacks/hermes.yaml moves in the same PR as the FROM line",
       "managerFilePatterns": ["/^stacks/hermes\\.yaml$/"],
-      "matchStrings": ["ghcr\\.io/salekseev/hermes-gateway:(?<currentValue>v[0-9][0-9.]*)-op[0-9][0-9.]*"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op[0-9][0-9.]*-hs[0-9][0-9.]*-fc[0-9][0-9.]*",
+        "hermes-gateway:(?<currentValue>v[0-9][0-9.]*)"
+      ],
       "depNameTemplate": "nousresearch/hermes-agent",
       "datasourceTemplate": "docker"
     },
     {
       "customType": "regex",
-      "description": "the op half of the hermes gateway tag, tracked against the 1password/op image that stacks/hermes-gateway/Dockerfile copies it from",
+      "description": "the op segment of the hermes gateway tag, tracked against the 1password/op image that stacks/hermes-gateway/Dockerfile copies it from",
       "managerFilePatterns": ["/^stacks/hermes\\.yaml$/"],
-      "matchStrings": ["ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op(?<currentValue>[0-9][0-9.]*)"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op[0-9][0-9.]*-hs[0-9][0-9.]*-fc[0-9][0-9.]*",
+        "-op(?<currentValue>[0-9][0-9.]*)"
+      ],
       "depNameTemplate": "1password/op",
       "datasourceTemplate": "docker"
     },
     {
       "customType": "regex",
-      "description": "the hs half of the hermes gateway tag: the hindsight-client version that stacks/hermes-gateway/Dockerfile pip-installs into the image",
+      "description": "the hs segment of the hermes gateway tag: the hindsight-client version that stacks/hermes-gateway/Dockerfile pip-installs into the image",
       "managerFilePatterns": ["/^stacks/hermes\\.yaml$/"],
-      "matchStrings": ["ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op[0-9][0-9.]*-hs(?<currentValue>[0-9][0-9.]*)"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op[0-9][0-9.]*-hs[0-9][0-9.]*-fc[0-9][0-9.]*",
+        "-hs(?<currentValue>[0-9][0-9.]*)"
+      ],
       "depNameTemplate": "hindsight-client",
       "datasourceTemplate": "pypi"
     },
@@ -65,9 +77,13 @@
     },
     {
       "customType": "regex",
-      "description": "the fc half of the hermes gateway tag: the firecrawl-py version that stacks/hermes-gateway/Dockerfile pip-installs into the image",
+      "description": "the fc segment of the hermes gateway tag: the firecrawl-py version that stacks/hermes-gateway/Dockerfile pip-installs into the image",
       "managerFilePatterns": ["/^stacks/hermes\\.yaml$/"],
-      "matchStrings": ["ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op[0-9][0-9.]*-hs[0-9][0-9.]*-fc(?<currentValue>[0-9][0-9.]*)"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "ghcr\\.io/salekseev/hermes-gateway:v[0-9][0-9.]*-op[0-9][0-9.]*-hs[0-9][0-9.]*-fc[0-9][0-9.]*",
+        "-fc(?<currentValue>[0-9][0-9.]*)"
+      ],
       "depNameTemplate": "firecrawl-py",
       "datasourceTemplate": "pypi"
     },
@@ -191,6 +207,11 @@
         "renovate",
         "automerge"
       ]
+    },
+    {
+      "description": "The hermes-gateway base image enforces uv exclude-newer = 3 days (/opt/hermes/pyproject.toml); hold PyPI bumps until releases clear that cooldown so CI builds do not fail",
+      "matchDatasources": ["pypi"],
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "The hermes gateway, its sandbox, the op CLI and firecrawl-py baked into the gateway move together: one reviewed PR updates both Dockerfiles and the tags in stacks/hermes.yaml, never automerged. Placed after the patch/minor/major rules so it wins",

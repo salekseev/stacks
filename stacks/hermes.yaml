@@ -64,9 +64,11 @@ services:
     #   docker exec hermes-gateway hermes config set webapp.public_url https://hermes.alekseev.us
     # webapp.public_url is required: the Webapp ignores HERMES_DASHBOARD_PUBLIC_URL, and without it
     # the OIDC callback is built from the tunnel's internal Host. Check with `hermes webapp --status`.
-    # stacks/hermes-gateway/Dockerfile: nousresearch/hermes-agent plus the 1Password CLI, published
-    # by CI as <hermes tag>-op<op version>. Hermes resolves op:// references in this process and never
-    # installs op itself. op needs mode-600 session files in TMPDIR: see stacks/AGENTS.md.
+    # stacks/hermes-gateway/Dockerfile: nousresearch/hermes-agent plus the 1Password CLI,
+    # hindsight-client, and firecrawl-py, published by CI as
+    # <hermes tag>-op<op version>-hs<hs version>-fc<fc version>. Hermes resolves op:// references in
+    # this process and never installs op itself. op needs mode-600 session files in TMPDIR: see
+    # stacks/AGENTS.md.
     # Slim base tag: Bot Screen runs in the docker sandbox (dind below), not in this container, so the
     # -desktop packages (~930 MB) are not needed here. Upstream moved from calver (v2026.9.24) to
     # semver (v0.23.x); the docker image still ships the docker CLI (verified 2026-11-26).
@@ -106,9 +108,11 @@ services:
       # HINDSIGHT_API_KEY is set in /opt/data/.env (not Portainer) — gateway-only secret.
       # Seal the read-only app venv: the runtime must NOT attempt a lazy pip install into
       # /opt/hermes/.venv (root-owned, read-only to the uid-1000 daemon) — that fails and wedges
-      # retain. The Nous image's intended setting. hindsight-client is no longer in the v0.23 base
-      # image, so stacks/hermes-gateway/Dockerfile installs it (the -hs tag segment is its version);
-      # without it every retain fails with "No module named 'hindsight_client'".
+      # retain or web_extract. The Nous image's intended setting. Both hindsight-client (dropped in
+      # v0.23) and firecrawl-py (omitted from Hermes v1.0+ Docker images) are installed in
+      # stacks/hermes-gateway/Dockerfile (the -hs and -fc tag segments are their versions); without
+      # them, retain fails with "No module named 'hindsight_client'" and web_extract fails with
+      # ImportError.
       - HERMES_DISABLE_LAZY_INSTALLS=1
       # Self-hosted web search & Firecrawl-v2 extraction over web-tools (stacks/searxng.yaml, stacks/crw.yaml).
       - SEARXNG_URL=http://searxng:8080

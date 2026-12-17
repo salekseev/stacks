@@ -42,8 +42,8 @@ jobs:
         run: |
           hermes=$(sed -nE 's#^FROM nousresearch/hermes-agent:(v[0-9][^@ ]*).*#\1#p' stacks/hermes-gateway/Dockerfile)
           op=$(sed -nE 's#^COPY --from=1password/op:([0-9][^@ ]*) .*#\1#p' stacks/hermes-gateway/Dockerfile)
-          hs=$(sed -nE 's#.*hindsight-client==([0-9][^ \\]*).*#\1#p' stacks/hermes-gateway/Dockerfile | head -n1)
-          fc=$(sed -nE 's#.*firecrawl-py==([0-9][^ \\]*).*#\1#p' stacks/hermes-gateway/Dockerfile | head -n1)
+          hs=$(sed -nE '/^[[:space:]]*#/d; s#.*hindsight-client==([0-9][^ \\]*).*#\1#p' stacks/hermes-gateway/Dockerfile | head -n1)
+          fc=$(sed -nE '/^[[:space:]]*#/d; s#.*firecrawl-py==([0-9][^ \\]*).*#\1#p' stacks/hermes-gateway/Dockerfile | head -n1)
           test -n "$hermes" && test -n "$op" && test -n "$hs" && test -n "$fc"
           tag="${hermes}-op${op}-hs${hs}-fc${fc}"
           if ! grep -qF "ghcr.io/salekseev/hermes-gateway:${tag}" stacks/hermes.yaml; then
@@ -78,5 +78,5 @@ jobs:
             set -e
             op --version | grep -Eq "^[0-9]+\."
             command -v docker
-            su -s /bin/sh hermes -c "/opt/hermes/.venv/bin/python -c \"from hindsight_client import Hindsight; from hindsight_client_api.exceptions import NotFoundException; from firecrawl import Firecrawl\""
+            su -s /bin/sh hermes -c "/opt/hermes/.venv/bin/python -c \"from hindsight_client import Hindsight; from hindsight_client_api.exceptions import NotFoundException; from firecrawl import Firecrawl; Firecrawl(api_url='\''http://crw:3000'\'')\""
           '

@@ -4,8 +4,8 @@
 # - hindsight-client: the hindsight memory plugin (/opt/data/plugins/hindsight) imports it, and the
 #   v0.23+ base image no longer ships it.
 # - firecrawl-py: Hermes v1.0+ omits the `firecrawl` extra from its Docker image, and
-#   HERMES_DISABLE_LAZY_INSTALLS=1 + a root-owned venv stop lazy installs at runtime. Pinned to the
-#   version declared in nousresearch/hermes-agent's pyproject.toml.
+#   HERMES_DISABLE_LAZY_INSTALLS=1 + a root-owned venv stop lazy installs at runtime. Initially
+#   pinned to the version declared in nousresearch/hermes-agent's pyproject.toml; tracked via Renovate.
 # The base image sets a 3-day uv release cooldown, so pinned releases must be older than three days.
 # Published as ghcr.io/salekseev/hermes-gateway:<hermes>-op<op>-hs<hs>-fc<fc> by
 # .github/workflows/hermes-gateway-image.yml; all four versions are read from the lines below.
