@@ -25,6 +25,11 @@
 # LLM: the server calls codex-lb (stacks/codex-lb.yaml) over shared-services as
 # an OpenAI-compatible (Chat Completions) provider with its own codex-lb key.
 #
+# Web search & extraction: the server joins web-tools (owned by stacks/searxng.yaml)
+# to reach searxng (172.31.255.200) and crw (172.31.255.201); configured once in
+# /mnt/spool/apps/data/nod/server/pi/web-search.json with narrow /32 ssrf.allowRanges.
+# See docs/superpowers/specs/2026-12-09-web-tools-searxng-crw-design.md.
+#
 # Host state — back up data/nod and config/nod TOGETHER; the DB is useless
 # without NOD_VAULT_KEY:
 #   /mnt/spool/apps/data/nod/server           1000:1000  -> /var/lib/nod
@@ -108,6 +113,7 @@ services:
       - outbound
       - shared-services
       - nod-edge
+      - web-tools
     depends_on:
       postgres:
         condition: service_healthy
@@ -309,6 +315,10 @@ networks:
   # Created out-of-band on the host: `docker network create shared-services`.
   # Only the server joins it, to reach codex-lb by name.
   shared-services:
+    external: true
+  # Owned by stacks/searxng.yaml (172.31.255.192/27, internal, IPv4-only).
+  # Only the server joins it, to reach searxng (.200) and crw (.201).
+  web-tools:
     external: true
 
 volumes:
