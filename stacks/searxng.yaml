@@ -76,7 +76,8 @@ configs:
       general:
         instance_name: "searxng"
         privacypolicy_url: false
-        contact_url: false
+        # Required by wikipedia, wikidata, and openstreetmap engines for User-Agent identification.
+        contact_url: "https://alekseev.us"
         donation_url: false
 
       search:
@@ -92,6 +93,13 @@ configs:
         public_instance: false
         image_proxy: false
         method: "GET"
+
+      # Disable Tor .onion engines (no Tor proxy configured).
+      engines:
+        - name: ahmia
+          disabled: true
+        - name: torch
+          disabled: true
 
 secrets:
   searxng_env:

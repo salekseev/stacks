@@ -64,7 +64,7 @@ services:
     pids_limit: 512
     healthcheck:
       # Debian bookworm-slim image without curl/wget: probe /health via bash /dev/tcp.
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:3000\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -132,7 +132,9 @@ services:
     memswap_limit: 2g
     pids_limit: 1024
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222 && printf 'GET /json/version HTTP/1.0\\r\\nHost: 127.0.0.1:9222\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      # Chromium DevTools HTTP server rejects HTTP/1.0; HTTP/1.1 + head -n 1 verifies
+      # both socat (:9222) and headless-shell (:9223) without waiting for EOF.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222 && printf 'GET /json/version HTTP/1.1\\r\\nHost: 127.0.0.1:9222\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 30s
       timeout: 5s
       retries: 3
