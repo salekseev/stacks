@@ -231,6 +231,21 @@
         "dependencies",
         "renovate"
       ]
+    },
+    {
+      "description": "crw is pre-1.0 with near-daily releases (docs/superpowers/specs/2026-12-09-web-tools-searxng-crw-design.md §4.3): group crw with its Lightpanda and headless-Chrome renderers into one reviewed PR, never automerged. Placed after the patch/minor/major rules so it wins",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "ghcr.io/fastcrw/crw",
+        "lightpanda/browser",
+        "chromedp/headless-shell"
+      ],
+      "groupName": "crw",
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "renovate"
+      ]
     }
   ],
   "labels": [
