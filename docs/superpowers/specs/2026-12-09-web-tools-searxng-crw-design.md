@@ -1,7 +1,7 @@
 # Self-hosted web search and extraction (SearXNG + crw) for Hermes and Nod — Design Spec
 
 - **Date:** 2026-12-09
-- **Status:** Design approved 2026-12-09 (brainstormed section by section); written spec awaiting review.
+- **Status:** Implemented 2026-12-17; as-built in §12.
 - **Files:** `stacks/searxng.yaml` (new), `stacks/crw.yaml` (new), `stacks/hermes.yaml`, `stacks/hermes-gateway/Dockerfile`, `stacks/nod.yaml`, `.github/workflows/hermes-gateway-image.yml`, `renovate.json`
 - **Host facts:** not yet verified on silverstone; every host-dependent value below is marked *(verify)* and is checked during implementation.
 
@@ -280,3 +280,40 @@ Split into **two PRs** so Portainer's GitOps auto-redeploy on `hermes` and `nod`
 - **Move Hermes off `/v2/*` alias:** if `firecrawl-py` or Hermes gains base-path support, switch `FIRECRAWL_API_URL` to `http://crw:3000/firecrawl`.
 - **SearXNG engine tuning:** disable engines that aggressively CAPTCHA residential IPs if real usage shows noisy failures.
 - **Human browser UI for SearXNG:** out of scope; would require Cloudflare Tunnel + Access, Valkey, and `server.limiter: true`.
+
+## 12. As-built (2026-12-17)
+
+Deployed via [#288](https://github.com/salekseev/stacks/pull/288) (services), [#321](https://github.com/salekseev/stacks/pull/321) (healthcheck & SearXNG engines), and [#322](https://github.com/salekseev/stacks/pull/322) (Hermes & Nod wiring).
+
+### Deployed versions & health (silverstone)
+
+| Container | Deployed image | Status | `web-tools` IP |
+|---|---|---|---|
+| `searxng` | `searxng/searxng:latest@sha256:dd79ab04f65f3a68b5fcf5530b6fb51958b2e1e965c9e771318571e600fcd5f2` (`2026.12.16-8394d4f5b`) | healthy | `172.31.255.200` |
+| `crw` | `ghcr.io/fastcrw/crw:0.57.0` | healthy | `172.31.255.201` |
+| `crw-lightpanda` | `lightpanda/browser:1.0.9@sha256:fcb78f955450b80cf8cdf4fbf8687bfebd8fcc4ace6b887805b1fdd0502e1b3d` | healthy | `crw-browsers` only |
+| `crw-chrome` | `chromedp/headless-shell:latest@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0` | healthy | `crw-browsers` only |
+| `hermes-gateway` | `ghcr.io/salekseev/hermes-gateway:v1.0.6-op2.43.0-hs1.3.2-fc4.53.2` | healthy | `172.31.255.210` |
+| `nod-server` | `ghcr.io/salekseev/nod-server:0.11.1` | healthy | `172.31.255.209` |
+
+- **Network:** `docker network inspect web-tools` confirmed `internal=true`, `v6=false`, `172.31.255.192/27` (`ip_range: 172.31.255.208/28`). Zero published host ports on `searxng` or `crw`.
+- **Host datasets & secrets:** ZFS datasets `spool/apps/config/searxng` and `spool/apps/config/crw` (`share_type: APPS`, `atime: OFF`); `/mnt/spool/apps/config/searxng/env` (`1000:977`, `SEARXNG_SECRET`) and `/mnt/spool/apps/config/crw/env` (`1000:568`, `CRW_EXTRACTION__LLM__API_KEY`).
+- **Model:** `gpt-6-luna` selected from `codex-lb /v1/models` (`["gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-sol"]`).
+- **Host RAM after deploy:** 62 GiB total, 6.8 GiB available (all four new containers running and healthy).
+
+### Deviations from the original spec
+
+1. **No `read_only: true` on `searxng` and `crw`:** Docker Compose v2.33+ (silverstone runs v2.40.3) rejects inline `configs: content:` on read-only services. Both keep non-root users (`977:977` and `568:568`), `cap_drop: [ALL]`, `no-new-privileges:true`, and `tmpfs` scratch mounts. Both secret-sourcing entrypoints include fail-fast `${VAR:?...}` guards.
+2. **Browser hardening & `HTTP/1.1` healthchecks ([#288](https://github.com/salekseev/stacks/pull/288), [#321](https://github.com/salekseev/stacks/pull/321)):** Added `cap_drop: [ALL]`, `no-new-privileges:true`, and `pids_limit` (`512` on `lightpanda`, `1024` on `chrome`) plus `init: true` on `chrome`; dropped `RUST_LOG: info` so `crw-server` keeps its quieter `info,html5ever=error` default. Chromium's DevTools HTTP server rejects `HTTP/1.0`, so `chrome` (and `crw`) healthchecks use `HTTP/1.1` with `Connection: close` and `head -n 1` against `/json/version` and `/health`.
+3. **SearXNG `contact_url` and Tor engines ([#321](https://github.com/salekseev/stacks/pull/321)):** Set `general.contact_url: "https://alekseev.us"` so `wikipedia`, `wikidata`, and `openstreetmap` register cleanly (they require a contact URL in User-Agent). Disabled `ahmia` and `torch` in `engines:` (SearXNG still logs module-load errors for disabled `.onion` engines unless removed via `use_default_settings.engines.remove` or given a Tor proxy).
+4. **Nod `firecrawlBaseUrl` uses crw's `web-tools` static IP (`http://172.31.255.201:3000/firecrawl`):** Because both `nod-server` and `crw` also join `shared-services` (which has IPv6 enabled), resolving the hostname `crw` from `nod-server` returned `fdd0:0:0:a::9`, which `pi-web-access`'s SSRF guard blocked as outside `["172.31.255.200/32", "172.31.255.201/32"]`. Pointing `firecrawlBaseUrl` at `http://172.31.255.201:3000/firecrawl` keeps traffic on `web-tools` and passes the `/32` allowlist cleanly (`searxng` is not on `shared-services`, so `http://searxng:8080` resolves strictly to `172.31.255.200`).
+5. **Renovate hardening ([#322](https://github.com/salekseev/stacks/pull/322)):** Converted all four `stacks/hermes.yaml` `hermes-gateway` customManagers to disjoint `matchStringsStrategy: "recursive"` matchers (preventing multi-segment drop collisions in grouped `hermes` PRs) and added `minimumReleaseAge: "3 days"` for `matchDatasources: ["pypi"]` to match `uv`'s cooldown in the Hermes base image.
+6. **Hermes `firecrawl-py` needs no dummy API key:** Confirmed `firecrawl-py==4.53.2` works with `FIRECRAWL_API_URL=http://crw:3000` and `FIRECRAWL_API_KEY` omitted. Note: Hermes' secondary profile `jawa` (`/opt/data/profiles/jawa`) also inherits `SEARXNG_URL`/`FIRECRAWL_API_URL` from container env; its `config.yaml` has no explicit `web:` block yet, so it auto-detects `firecrawl` (`crw:3000`) for both search and extract unless configured separately.
+
+### Verification results
+
+- **SearXNG:** `GET /healthz` → `200`; `GET /search?q=docker+compose&format=json` returned JSON results.
+- **crw:** `GET /health` → `ok`; `POST /firecrawl/v2/scrape` and `POST /v2/scrape` returned markdown on `example.com`; JS-rendered SPA (`quotes.toscrape.com/js/`) rendered via Lightpanda → Chrome CDP escalation; `POST /firecrawl/v2/search` returned SearXNG results; `formats: ["summary"]` succeeded via `codex-lb` (`gpt-6-luna`, 504 tokens).
+- **crw SSRF blocks:** `127.0.0.1:3000/health`, `172.31.255.200:8080/`, `searxng:8080/`, and `codex-lb:2455/health/ready` (`fdd0:0:0:a::2`) all rejected with `HTTP 400 invalid_request`.
+- **Hermes:** `hermes config set` applied `web.search_backend: searxng` and `web.extract_backend: firecrawl`; live `SearXNGWebSearchProvider` returned 3 results from SearXNG; live `_scrape_one` via `firecrawl-py` hit `crw` `POST /v2/scrape` (`200`) on both `example.com` (976 chars) and `quotes.toscrape.com/js/` (1526 chars, rendered quotes).
+- **Nod:** `web-search.json` persisted across `nod-server` restart; live `pi-web-access` `web_search` used `provider: searxng`; `fetch_content` hit `crw` `POST /firecrawl/v2/scrape` (`200`) and rendered `quotes.toscrape.com/js/`; `fetch_content` blocked both `http://codex-lb:2455/health/ready` (`fdd0:0:0:a::2`) and `http://172.31.255.193/`.
