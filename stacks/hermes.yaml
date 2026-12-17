@@ -43,6 +43,11 @@
 #   docker exec hermes-gateway hermes config set stt.openai.api_key unused
 # The server has no key and ignores this one, but Hermes wants one in config.yaml: a key from the
 # environment is sent to OpenAI's own URL instead. Set no stt language; v4 hears Russian and English.
+# Web search and page extraction: self-hosted SearXNG (stacks/searxng.yaml) and crw
+# (stacks/crw.yaml) over the external web-tools network (docs/superpowers/specs/2026-12-09-web-tools-searxng-crw-design.md).
+# Set once after deploy (web.keyless_fallback stays true for hosted failover):
+#   docker exec -u 1000:1000 -e HERMES_HOME=/opt/data hermes-gateway hermes config set web.search_backend searxng
+#   docker exec -u 1000:1000 -e HERMES_HOME=/opt/data hermes-gateway hermes config set web.extract_backend firecrawl
 # Nothing published to host; only cloudflared reaches origins, gated by one Cloudflare Access app.
 
 services:
@@ -65,7 +70,7 @@ services:
     # Slim base tag: Bot Screen runs in the docker sandbox (dind below), not in this container, so the
     # -desktop packages (~930 MB) are not needed here. Upstream moved from calver (v2026.9.24) to
     # semver (v0.23.x); the docker image still ships the docker CLI (verified 2026-11-26).
-    image: ghcr.io/salekseev/hermes-gateway:v1.0.6-op2.43.0-hs1.3.2
+    image: ghcr.io/salekseev/hermes-gateway:v1.0.6-op2.43.0-hs1.3.2-fc4.53.2
     container_name: hermes-gateway
     hostname: hermes-gateway
     command: gateway run
@@ -105,6 +110,9 @@ services:
       # image, so stacks/hermes-gateway/Dockerfile installs it (the -hs tag segment is its version);
       # without it every retain fails with "No module named 'hindsight_client'".
       - HERMES_DISABLE_LAZY_INSTALLS=1
+      # Self-hosted web search & Firecrawl-v2 extraction over web-tools (stacks/searxng.yaml, stacks/crw.yaml).
+      - SEARXNG_URL=http://searxng:8080
+      - FIRECRAWL_API_URL=http://crw:3000
     volumes:
       - /mnt/spool/apps/data/hermes/gateway:/opt/data
     healthcheck:
@@ -117,6 +125,7 @@ services:
       - hermes-net
       - shared-services
       - dind-net
+      - web-tools
 
   dind:
     restart: unless-stopped
@@ -241,4 +250,7 @@ networks:
   # Created out-of-band on the host: `docker network create shared-services`.
   # Shared with the hindsight stack so hermes-gateway resolves `hindsight` by name.
   shared-services:
+    external: true
+  # Owned by stacks/searxng.yaml (172.31.255.192/27, internal, IPv4-only).
+  web-tools:
     external: true
