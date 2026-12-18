@@ -258,7 +258,7 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.1
+    image: cloudflare/cloudflared:2026.12.2
     container_name: nod-cloudflared
     hostname: nod-cloudflared
     command: --config /etc/cloudflared/config.yml tunnel run
