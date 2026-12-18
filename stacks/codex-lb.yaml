@@ -5,6 +5,8 @@
 #
 # Consumers on the external shared-services network call
 #   http://codex-lb:2455/v1   (OpenAI-compatible; Bearer = that stack's own codex-lb API key)
+# Machines on the Nebula overlay tagged access:codex-lb call
+#   http://[fdef:c0:c0:9189:b06a:11df:1076:327c]:2455/v1   (one API key per machine)
 # codex-lb sends the Codex originator upstream, which gpt-5.6-luna requires
 # (openai/codex#31967 — the reason LiteLLM's chatgpt/ provider was dropped).
 #
@@ -13,9 +15,12 @@
 #   /mnt/spool/apps/data/codex-lb                 -> SQLite DB (CODEX_LB_DATA_DIR default)
 #   /mnt/spool/apps/config/codex-lb/codex-lb/     -> encryption.key (auto-created 0600 on first start)
 #   /mnt/spool/apps/config/codex-lb/cloudflared/  -> tunnel.json (tunnel credentials)
-# Nothing published to host. SSO identity (the Cf-Access header) is honoured only
+# Published only on silverstone's Nebula overlay address (stacks/nebula.yaml),
+# port 2455, for machines tagged access:codex-lb; not bound on LAN or public
+# addresses (accepted: the LAN segment and containers on silverstone can still
+# route to it, see stacks/nebula.yaml). SSO identity (the Cf-Access header) is honoured only
 # from cloudflared, which validates the Access JWT. Port 2455 is also reachable
-# from shared-services; there the dashboard offers only the break-glass local
+# from shared-services and the overlay; there the dashboard offers only the break-glass local
 # login (local sign-in policy `break_glass_only`, TOTP-enrolled admin, set in the
 # dashboard after bootstrap). Upstream accounts are added via device-code OAuth,
 # so the 1455 OAuth callback port is never exposed.
@@ -35,6 +40,25 @@ services:
     container_name: codex-lb
     hostname: codex-lb
     user: "568:568"
+    # Copy of the image's /app/scripts/docker-entrypoint.sh, replacing
+    # `--host 0.0.0.0` (hardcoded IPv4-only; ignores HOST) with `--host ""`.
+    # An empty host makes uvicorn bind separate IPv4 and IPv6 listeners (unlike
+    # `--host ::`, which refuses IPv4 here and would break cloudflared): IPv4
+    # peers keep plain IPv4 addresses so CODEX_LB_FIREWALL_TRUSTED_PROXY_CIDRS
+    # continues to match cloudflared on codex-lb-edge, while IPv6 Nebula overlay
+    # peers reach 2455 with their real overlay address. Re-check against
+    # upstream's /app/scripts/docker-entrypoint.sh on image bumps; drop this
+    # override if upstream makes the script honour HOST.
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        if [ "$${CODEX_LB_DATABASE_MIGRATE_ON_STARTUP:-true}" = "true" ]; then
+          python -m app.db.migrate upgrade
+        fi
+        export CODEX_LB_DATABASE_MIGRATE_ON_STARTUP=false
+        exec python -m app.cli --host "" --port 2455
     environment:
       # Key kept off the data dataset: a copy of the DB alone decrypts nothing.
       CODEX_LB_ENCRYPTION_KEY_FILE: /etc/codex-lb/encryption.key
@@ -54,6 +78,15 @@ services:
       - /mnt/spool/apps/config/codex-lb/codex-lb:/etc/codex-lb
     expose:
       - "2455"
+    ports:
+      # Overlay address only (stacks/nebula.yaml). Nebula's firewall admits
+      # machines tagged access:codex-lb. Never publish 1455 (OAuth callback).
+      # ip_nonlocal_bind lets this bind before dnclient is up.
+      # Relies on IPv6 on shared-services: the DNAT then keeps the client's
+      # overlay source address, outside CODEX_LB_FIREWALL_TRUSTED_PROXY_CIDRS.
+      # Without it, docker-proxy would connect from a bridge gateway address,
+      # possibly inside that CIDR, and forged Access headers would be trusted.
+      - "[fdef:c0:c0:9189:b06a:11df:1076:327c]:2455:2455"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:2455/health/ready')"]
       interval: 30s
