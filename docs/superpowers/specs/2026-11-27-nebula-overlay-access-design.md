@@ -171,10 +171,16 @@ Deployed from PR #243. Where this section differs from §1–§10, it wins. The 
 
 **defined.net, as configured (supersedes §4.2 items 1–3).**
 - silverstone has role `Home` (no dedicated `silverstone` role) and the `access:cpa` and `access:codex-lb` tags.
-- Inbound on role `Home`: ICMP from any host; TCP 22 from `role:Home` and from `role:Work`; TCP 8317 from `role:Home` AND `t:access:cpa`; TCP 2455 from `role:Home` AND `t:access:codex-lb` (unused now). **SSH over the overlay to silverstone and every Home machine is accepted by the user.** A machine with another role is refused 8317 even with the tag.
+- Inbound on role `Home`: ICMP from any host; TCP 22 from `role:Home` and from `role:Work`; TCP 8317 from `role:Home` AND `t:access:cpa`; TCP 2455 from `role:Home` AND `t:access:codex-lb` (active again as of 2026-12-18). **SSH over the overlay to silverstone and every Home machine is accepted by the user.** A machine with another role is refused 8317 even with the tag.
 - Listen port `0` (random), not 4242; no `docker:host` underlay tag yet, so silverstone advertises its Docker bridge addresses.
 - The workstation advertises its Tailscale addresses (`100.73.74.58`, `fd7a:…`) as Nebula underlay endpoints; silverstone received handshakes from them. An allow-list tag on the workstation would stop Nebula riding inside Tailscale.
 
 **Tag changes need a certificate refresh.** After the tags were added, the workstation's TCP to 8317 was dropped by silverstone's Nebula firewall (no packets on `dn-*`) until `sudo systemctl restart dnclient` on the workstation reissued its certificate with `t:access:cpa`. Then `/healthz` returned 200 and `/v1/models` without a key 401.
 
 **Enrollment** succeeded on the first start with `cap_drop: [ALL]` + `NET_ADMIN`; `nebula.env` was emptied afterwards.
+
+**codex-lb restored on the overlay (2026-12-18; supersedes the deferral above).** Testing on a dual-stack Docker network showed that `--host ::` actually refuses IPv4 connections here (breaking cloudflared and IPv4 `shared-services` clients) rather than accepting IPv4-mapped addresses, whereas `--host ""` makes uvicorn open separate IPv4 and IPv6 listeners:
+- IPv4 clients (cloudflared on IPv4-only `codex-lb-edge`, and IPv4 peers on `shared-services`) keep plain IPv4 source addresses, so `CODEX_LB_FIREWALL_TRUSTED_PROXY_CIDRS=172.31.255.248/29` and Cloudflare Access SSO keep working with no image patch.
+- IPv6 clients (Nebula overlay peers via `shared-services` DNAT) connect over IPv6 with their real overlay address. Forged `Cf-Access-Authenticated-User-Email` headers from untrusted IPv4 and from IPv6 are ignored, matching `shared-services` behaviour.
+- Because upstream's `/app/scripts/docker-entrypoint.sh` hardcodes `--host 0.0.0.0` and ignores `HOST`, `stacks/codex-lb.yaml` overrides `command:` with a copy of that 4-line script using `--host ""` and re-adds the overlay `ports:` entry (`[fdef:c0:c0:9189:b06a:11df:1076:327c]:2455:2455`). Re-check that `command:` against `/app/scripts/docker-entrypoint.sh` on image upgrades, and drop it if upstream honours `HOST`.
+- Note on `shared-services` consumers: Docker DNS on a dual-stack network may resolve `codex-lb` to IPv6; this is harmless unless codex-lb's client-IP allowlist is populated with exact IPv4 addresses.
