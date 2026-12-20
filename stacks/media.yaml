@@ -175,7 +175,7 @@ services:
     restart: unless-stopped
 
   recyclarr:
-    image: ghcr.io/recyclarr/recyclarr:9.1.0
+    image: ghcr.io/recyclarr/recyclarr:9.2.0
     container_name: recyclarr
     user: 1000:1000
     env_file:
