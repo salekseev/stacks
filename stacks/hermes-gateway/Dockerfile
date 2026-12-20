@@ -10,7 +10,7 @@
 # Published as ghcr.io/salekseev/hermes-gateway:<hermes>-op<op>-hs<hs>-fc<fc> by
 # .github/workflows/hermes-gateway-image.yml; all four versions are read from the lines below.
 # op needs session files in TMPDIR to be mode 600: see stacks/AGENTS.md (ACL on cache/scratch).
-FROM nousresearch/hermes-agent:v1.0.7
+FROM nousresearch/hermes-agent:v1.0.8
 COPY --from=1password/op:2.44.0 /usr/local/bin/op /usr/local/bin/op
 RUN uv="$(ls /opt/hermes/tools/uv-*/uv | head -n1)" \
  && "$uv" pip install --no-cache --python /opt/hermes/.venv/bin/python \
