@@ -15,4 +15,4 @@ COPY --from=1password/op:2.44.0 /usr/local/bin/op /usr/local/bin/op
 RUN uv="$(ls /opt/hermes/tools/uv-*/uv | head -n1)" \
  && "$uv" pip install --no-cache --python /opt/hermes/.venv/bin/python \
       hindsight-client==1.3.2 \
-      firecrawl-py==4.62.0
+      firecrawl-py==4.63.0
