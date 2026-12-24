@@ -159,25 +159,17 @@
       ]
     },
     {
-      "description": "Group minor updates together",
+      "description": "Group and automerge minor, patch, and digest updates",
       "matchDatasources": [
         "docker",
         "github-tags"
       ],
       "matchUpdateTypes": [
-        "minor"
+        "minor",
+        "patch",
+        "digest"
       ],
-      "groupName": "Minor updates"
-    },
-    {
-      "description": "Automerge patch updates",
-      "matchDatasources": [
-        "docker",
-        "github-tags"
-      ],
-      "matchUpdateTypes": [
-        "patch"
-      ],
+      "groupName": "Minor updates",
       "automerge": true,
       "labels": [
         "dependencies",
@@ -207,6 +199,12 @@
         "renovate",
         "automerge"
       ]
+    },
+    {
+      "description": "Keep codex-lb in its own PR so a patch-apply failure (expected once upstream merges PR #2692) does not block Minor updates; minor, patch, and digest bumps still inherit automerge once the CI build and verification pass",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/soju06/codex-lb"],
+      "groupName": null
     },
     {
       "description": "The hermes-gateway base image enforces uv exclude-newer = 3 days (/opt/hermes/pyproject.toml); hold PyPI bumps until releases clear that cooldown so CI builds do not fail",
@@ -246,13 +244,14 @@
       ]
     },
     {
-      "description": "Our DuoWave gateway, built by salekseev/duowave's vendor workflow and tagged <upstream version>-vendor (docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md §4.2): each new image or digest is one reviewed PR, never automerged. Its recognizer is the shared GigaAM server now (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.4). Placed after the patch/minor/major rules so it wins",
+      "description": "Our DuoWave gateway, built by salekseev/duowave's vendor workflow and tagged <upstream version>-vendor (docs/superpowers/specs/2026-11-28-duowave-vendor-images-design.md §4.2): each new image or digest is one reviewed PR, never automerged. Its recognizer is the shared GigaAM server now (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.4). Placed after the non-major/major rules so it wins",
       "matchDatasources": [
         "docker"
       ],
       "matchPackageNames": [
         "ghcr.io/salekseev/duowave-gateway"
       ],
+      "groupName": null,
       "automerge": false,
       "labels": [
         "dependencies",
@@ -260,24 +259,10 @@
       ]
     },
     {
-      "description": "The shared GigaAM server is upstream's image (EvilFreelancer/docker-gigaam-server), heard by DuoWave and Hermes (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.4): each new image or digest is one reviewed PR, never automerged. Placed after the patch/minor/major rules so it wins",
+      "description": "The shared GigaAM server is upstream's image (EvilFreelancer/docker-gigaam-server), heard by DuoWave and Hermes (docs/superpowers/specs/2026-11-28-gigaam-shared-stt-design.md §4.4): each new image or digest is one reviewed PR, never automerged. Placed after the non-major/major rules so it wins",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["evilfreelancer/gigaam-server"],
-      "automerge": false,
-      "labels": [
-        "dependencies",
-        "renovate"
-      ]
-    },
-    {
-      "description": "crw is pre-1.0 with near-daily releases (docs/superpowers/specs/2026-12-09-web-tools-searxng-crw-design.md §4.3): group crw with its Lightpanda and headless-Chrome renderers into one reviewed PR, never automerged. Placed after the patch/minor/major rules so it wins",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": [
-        "ghcr.io/fastcrw/crw",
-        "lightpanda/browser",
-        "chromedp/headless-shell"
-      ],
-      "groupName": "crw",
+      "groupName": null,
       "automerge": false,
       "labels": [
         "dependencies",
