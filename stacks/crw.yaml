@@ -25,7 +25,7 @@
 services:
 
   crw:
-    image: ghcr.io/fastcrw/crw:0.60.1
+    image: ghcr.io/fastcrw/crw:0.61.0
     container_name: crw
     hostname: crw
     user: "568:568"
