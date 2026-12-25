@@ -10,7 +10,7 @@
 # loop even during manual Bot Screen takeover (verified 2026-12-11).
 # Published as ghcr.io/salekseev/hermes-sandbox:<base tag>-chrome by .github/workflows/hermes-sandbox-image.yml.
 # Chrome is whatever "stable" is at build time (amd64 only: Google ships no Linux arm64 Chrome).
-FROM nousresearch/hermes-sandbox:v1.0.7-desktop
+FROM nousresearch/hermes-sandbox:v1.1.1-desktop
 
 USER root
 RUN apt-get update \
