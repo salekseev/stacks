@@ -14,5 +14,5 @@ FROM nousresearch/hermes-agent:v1.1.1
 COPY --from=1password/op:2.44.0 /usr/local/bin/op /usr/local/bin/op
 RUN uv="$(ls /opt/hermes/tools/uv-*/uv | head -n1)" \
  && "$uv" pip install --no-cache --python /opt/hermes/.venv/bin/python \
-      hindsight-client==1.3.2 \
+      hindsight-client==1.4.1 \
       firecrawl-py==4.63.0
