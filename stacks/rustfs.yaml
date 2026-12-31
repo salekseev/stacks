@@ -42,7 +42,7 @@ services:
       - /mnt/spool/apps/config/rustfs/config/otelcol-config.yml:/etc/otelcol-contrib/config.yaml:ro
 
   rustfs:
-    image: rustfs/rustfs:1.0.0-alpha.93
+    image: rustfs/rustfs:1.1.0
     container_name: rustfs
     network_mode: "service:boringtun"
     restart: unless-stopped
@@ -89,15 +89,15 @@ services:
         condition: service_started
         required: false
 
-  mc:
-    image: minio/mc:latest@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
-    container_name: mc
+  # RustFS's command-line client, used through docker exec. Its alias is lost when the container is
+  # recreated; this adds it (asks for the keys, skips the certificate check like curl -k above):
+  #   docker exec -it rc rc alias set rustfs https://localhost:9000 --insecure
+  rc:
+    image: rustfs/rc:v0.1.40
+    container_name: rc
     network_mode: "service:boringtun"
     restart: "no"
     entrypoint: ["sleep", "infinity"]
-    environment:
-    #  - MC_HOST_rustfs=https://${RUSTFS_ACCESS_KEY}:${RUSTFS_SECRET_KEY}@localhost:9000
-      - MC_INSECURE=true
     depends_on:
       rustfs:
         condition: service_healthy
