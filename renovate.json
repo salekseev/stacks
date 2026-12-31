@@ -268,6 +268,17 @@
         "dependencies",
         "renovate"
       ]
+    },
+    {
+      "description": "RustFS stores the litestream backups, so each new server image is one reviewed PR, never automerged; its rc client image stays in Minor updates. Placed after the non-major/major rules so it wins",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["rustfs/rustfs"],
+      "groupName": null,
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "renovate"
+      ]
     }
   ],
   "labels": [
