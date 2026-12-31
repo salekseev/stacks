@@ -67,6 +67,7 @@ services:
       - RUSTFS_OBS_TRACES_EXPORT_ENABLED=true
       - RUSTFS_OBS_METRICS_EXPORT_ENABLED=true
       - RUSTFS_OBS_LOGS_EXPORT_ENABLED=true
+      - RUSTFS_SCANNER_CYCLE=3600  # scan hourly; the default, about once a minute, adds constant disk writes
     volumes:
       - /mnt/spool/apps/config/rustfs/data:/data
       - /mnt/spool/apps/config/rustfs/logs:/logs
