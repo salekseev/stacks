@@ -28,32 +28,64 @@
 services:
 
   codex-lb:
-    # Upstream 1.24.0 plus unreleased PR soju06/codex-lb#2692, built by
-    # .github/workflows/codex-lb-image.yml from stacks/codex-lb/Dockerfile.
-    # Without it, a chat-completions tool with `strict` omitted is forwarded to
-    # the Responses API as strict, and nod's `pay` tool fails the whole request
-    # with 400 invalid_json_schema. Only the chat-completions conversion
-    # changes; /v1/responses consumers (hindsight) are untouched.
-    # Return to ghcr.io/soju06/codex-lb once a release contains the fix: the
-    # Dockerfile's patch step fails the build when that happens.
-    image: ghcr.io/salekseev/codex-lb:1.24.0-pr2692
+    # Upstream's main branch at the commit in the tag, built by
+    # .github/workflows/codex-lb-image.yml; Renovate proposes newer commits.
+    # 1.24.0, the newest stable release, passes "model overloaded" errors on to
+    # the client; main can retry them on another account (design spec §14).
+    # A bump can upgrade the database, and the older build then refuses to
+    # start on it. The command below copies the database first, but not the
+    # key: snapshot both datasets above before merging one.
+    # Return to ghcr.io/soju06/codex-lb with a release that contains this commit.
+    image: ghcr.io/salekseev/codex-lb:main-766fdf99c194286b21e7f8bec0e850edd6d7e968
     container_name: codex-lb
     hostname: codex-lb
     user: "568:568"
-    # Copy of the image's /app/scripts/docker-entrypoint.sh, replacing
+    # First, if this build is about to upgrade the database, copy it to
+    # store.pre-migrate-<UTC time>.db beside it and keep the newest five (how to
+    # go back to one: design spec §14). Docker restarts a failing start within
+    # seconds, so a container makes one copy at most. codex-lb's own copy step
+    # makes one per restart, which soon deletes the copy worth keeping.
+    # Then the same two commands as the image's /app/scripts/docker-entrypoint.sh,
+    # which now runs them through distroless-entrypoint.py beside it, replacing
     # `--host 0.0.0.0` (hardcoded IPv4-only; ignores HOST) with `--host ""`.
     # An empty host makes uvicorn bind separate IPv4 and IPv6 listeners (unlike
     # `--host ::`, which refuses IPv4 here and would break cloudflared): IPv4
     # peers keep plain IPv4 addresses so CODEX_LB_FIREWALL_TRUSTED_PROXY_CIDRS
     # continues to match cloudflared on codex-lb-edge, while IPv6 Nebula overlay
-    # peers reach 2455 with their real overlay address. Re-check against
-    # upstream's /app/scripts/docker-entrypoint.sh on image bumps; drop this
-    # override if upstream makes the script honour HOST.
+    # peers reach 2455 with their real overlay address. CI starts each new image
+    # with this command, but cannot tell when upstream adds a step to those
+    # scripts: check them on image bumps. If upstream makes them honour HOST,
+    # only the copy still needs this override.
     command:
       - sh
       - -c
       - |
         set -eu
+        python - <<'EOF'
+        import sqlite3
+        from contextlib import closing
+        from datetime import UTC, datetime
+        from pathlib import Path
+        from app.db.migrate import inspect_migration_state
+
+        db = Path("/var/lib/codex-lb/store.db")
+        copied = Path("/tmp/database-copied")  # lasts as long as the container
+        state = inspect_migration_state(f"sqlite:///{db}")
+        # is_ahead: a newer build upgraded it. Size 0: it is new.
+        if state.needs_upgrade and not state.is_ahead and db.stat().st_size and not copied.exists():
+            unfinished = db.with_name("store.unfinished-copy")
+            unfinished.unlink(missing_ok=True)
+            try:
+                with closing(sqlite3.connect(db)) as source, closing(sqlite3.connect(unfinished)) as target:
+                    source.backup(target)
+                copy = unfinished.rename(db.with_name(f"store.pre-migrate-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.db"))
+            finally:  # a failed copy can fill the disk, and then the old build cannot start either
+                unfinished.unlink(missing_ok=True)
+            for old in sorted(db.parent.glob("store.pre-migrate-*.db"))[:-5]:
+                old.unlink()
+            copied.touch()
+            print("Copied the database to", copy)
+        EOF
         if [ "$${CODEX_LB_DATABASE_MIGRATE_ON_STARTUP:-true}" = "true" ]; then
           python -m app.db.migrate upgrade
         fi

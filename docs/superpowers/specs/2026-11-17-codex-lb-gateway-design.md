@@ -187,7 +187,7 @@ Gateway deployed from PR #185. Where the deployment differs from §5–§7, this
 - dashboard session lifetime 720 h (down from the 8760 h default);
 - guest access off. Telemetry is pinned off by `CODEX_LB_TELEMETRY_ENABLED`.
 
-Verified from the settings table, read-only. Revisit `break_glass_only` when Renovate brings codex-lb ≥ 1.25.
+Verified from the settings table, read-only. `break_glass_only` and the unknown-identity role become available with the build in §14.
 
 **Trust boundaries verified** before bootstrap, from `shared-services`:
 - `/v1/models` with no key returns `401`;
@@ -222,6 +222,8 @@ The edge network is IPv4-only (`EnableIPv6=false`, `172.31.255.248/29`). The con
 
 ## 13. Patched image (2026-11-21)
 
+**Replaced by §14 on 2026-12-31.** Upstream's `main` contains the fix, so the patch and the exit below are gone.
+
 The stack runs `ghcr.io/salekseev/codex-lb:1.24.0-pr2692`, built here from the published 1.24.0 image plus the one-file change of upstream PR soju06/codex-lb#2692 (`stacks/codex-lb/Dockerfile`, `.github/workflows/codex-lb-image.yml`).
 
 **Defect.** The nod stack calls codex-lb over Chat Completions. codex-lb converts those requests to the Responses API and passed an omitted tool `strict` flag through unchanged. Chat Completions treats omitted as non-strict; Responses treats it as strict. Nod's `pay` tool schema (allOf + anyOf) cannot be compiled strictly, so any request carrying it failed with `400 invalid_json_schema` ("required property 'fields' is unsatisfiable"). Probed through the gateway with the nod key: `strict` omitted returned 400, `strict: false` returned 200. Upstream issue soju06/codex-lb#2691.
@@ -233,3 +235,45 @@ The stack runs `ghcr.io/salekseev/codex-lb:1.24.0-pr2692`, built here from the p
 **Restart behaviour found during this deploy.** Every request failed with `400 model_not_found` ("The '<model>' model is not supported when using Codex with a ChatGPT account") from 04:45:25 to 04:50:38 UTC: 104 hindsight calls and 4 nod calls. This is not caused by the patch. On start, codex-lb's upstream header build uses `CodexVersionCache.cached_version_or_default()`, which returns the bundled `model_registry_client_version` (`0.144.0`) until the model-registry refresh warms the cache with the current Codex release (`0.171.0` at the time). Upstream rejects current models for the old client version. The first refresh cycle after start only applied the persisted snapshot; the next one runs 300 s later (`_REFRESH_INTERVAL_SECONDS`) and fixed it without intervention. Expect about five minutes of failures after any codex-lb restart, including Renovate bumps. A second restart does not help. Overriding the fallback version through the environment may avoid it; the variable name was not verified.
 
 **Exit.** Renovate bumps the `FROM` line in `stacks/codex-lb/Dockerfile`. When a release contains the fix, the `patch` step fails the build. Then delete the Dockerfile, the workflow and the Renovate rule, and point the stack back at `ghcr.io/soju06/codex-lb`.
+
+## 14. Built from upstream `main` (2026-12-31)
+
+The stack runs `ghcr.io/salekseev/codex-lb:main-<commit>`: a commit on upstream's `main` branch, built here with upstream's own Dockerfile (`.github/workflows/codex-lb-image.yml`). Upstream publishes images only for releases.
+
+**Why.** OpenAI sometimes fails a request with `server_is_overloaded` ("model overloaded") after it has started the response. 1.24.0, the newest stable release, passes that error on to the client. `main` can retry the request once on another account, and it contains the tool `strict` fix of §13. Tried against a fake OpenAI whose first account is always overloaded:
+
+| Request | 1.24.0 | `main` | `main` with "Prefer persistent sessions" |
+|---|---|---|---|
+| Hermes; nod's tool calls and later messages | error | succeeds | succeeds |
+| nod's first message; one-off `/v1/responses` calls (hindsight) | error | error | succeeds |
+
+If the second account is overloaded too, the client still gets the error. The setting is in the dashboard under Settings → Advanced settings → Routing → HTTP client routing, and per API key. Upstream leaves it off because each one-off call then opens a connection of its own.
+
+**Pin and bumps.** The tag in `stacks/codex-lb.yaml` is the only pin. Renovate follows the branch (`git-refs` datasource) and proposes its newest commit in a PR of its own. The PR opens on the Monday schedule, or on request from the Dependency Dashboard, moves forward while it stays open, and is never automerged. CI builds the commit and starts it with the stack's command, user and settings on an empty database, so it tests neither an upgrade nor the copy described below. The image is published by the build on `master`, after the merge. A deploy that starts before that build finishes cannot pull the image; redeploy then.
+
+**Before merging a bump,** snapshot `spool/apps/data/codex-lb` and `spool/apps/config/codex-lb` together. A new commit can upgrade the database, and the older build refuses to start on the result. The stack copies the database before an upgrade, but the copy is on the same dataset and does not include the encryption key. If the copy or the key is lost, restore both snapshots along with the old tag.
+
+**The copy.** A new container that is about to upgrade the database first copies it to `store.pre-migrate-<UTC time>.db` in the same folder. The newest five are kept, so they can take up to five times the size of the database. If the copy fails, codex-lb does not start and the database stays as it was; if the disk was full, free some space and it carries on by itself. If the disk fills up during the upgrade itself, freeing space is not always enough. If codex-lb still does not start then, stop the stack, put back the copy from before the first attempt (commands below), and start the same tag again.
+
+**Going back.** Deploy the old tag. If its log says the database revision is `not known to this build`, or if the upgrade had failed, stop the stack and put back the copy made by the deploy you are undoing, as root in `/mnt/spool/apps/data/codex-lb`:
+
+```sh
+mkdir upgraded && mv store.db* upgraded/ &&
+  cp -a store.pre-migrate-<UTC time>.db store.db
+```
+
+Then start the stack again.
+- The right copy is not always the newest: after an upgrade that failed halfway, every later deploy copies the half-upgraded database. The fifth of those deletes the good copy, so rename it, for example to `good.db`, if you keep trying.
+- If `upgraded` is still there from an earlier time, `mkdir` stops the commands before they change anything. Rename it first.
+- Anything codex-lb stored after the copy, such as new API keys, stays behind in `upgraded`.
+- ChatGPT refresh tokens are single-use, so accounts that refreshed after the copy may have to be signed in again.
+
+**Upgrade from 1.24.0 to `766fdf99`,** tried on a gateway set up like this one, with fake accounts:
+- accounts, routing policies, API keys, traffic class and model allowlist are unchanged. The old password and TOTP now belong to a user named `admin`, marked break-glass;
+- everyone signs in once more. An Access identity becomes a new user with role Admin, without a TOTP prompt. A forged Access header from any other address still gets `401`;
+- with 1,000,000 logged requests (1.7 GB) it was ready after 19 s on a workstation, including 3 s for the copy. The health check allows about two minutes;
+- not verified: the five-minute `model_not_found` window after a restart (§13) should shrink or disappear, because the fallback client version is now `0.180.0` instead of `0.144.0`.
+
+**The lock-down planned in §5.3 is now possible.** Sign in through Access and enrol an authenticator under Settings → Access → My sign-in, because both changes ask for its code. Then, in the Organisation group of Settings, set "Allowed to sign in with a password" to "The emergency account only" and "Someone arriving for the first time" to "Refuse the sign-in". On the trial gateway `admin` and the known identity still got in, and an unknown one got `401`.
+
+**Exit.** Renovate follows the branch, so it will not announce releases. Go back to `ghcr.io/soju06/codex-lb` only with a release that contains the deployed commit; an older one refuses the upgraded database. Then delete the workflow, its job in `ci.yml` and the codex-lb entries in `renovate.json`.
