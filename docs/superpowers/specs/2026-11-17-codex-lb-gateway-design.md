@@ -249,14 +249,29 @@ The stack runs `ghcr.io/salekseev/codex-lb:main-<commit>`: a commit on upstream'
 
 If the second account is overloaded too, the client still gets the error. The setting is in the dashboard under Settings → Advanced settings → Routing → HTTP client routing, and per API key. Upstream leaves it off because each one-off call then opens a connection of its own.
 
-**Pin and bumps.** The tag in `stacks/codex-lb.yaml` is the only pin. Renovate follows the branch (`git-refs` datasource) and proposes its newest commit in a PR of its own. The PR opens on the Monday schedule, or on request from the Dependency Dashboard, moves forward while it stays open, and is never automerged. CI builds the commit and starts it with the stack's command, user and settings on an empty database. The image is published by the build on `master`, after the merge. A deploy that starts before that build finishes cannot pull the image; redeploy then.
+**Pin and bumps.** The tag in `stacks/codex-lb.yaml` is the only pin. Renovate follows the branch (`git-refs` datasource) and proposes its newest commit in a PR of its own. The PR opens on the Monday schedule, or on request from the Dependency Dashboard, moves forward while it stays open, and is never automerged. CI builds the commit and starts it with the stack's command, user and settings on an empty database, so it tests neither an upgrade nor the copy described below. The image is published by the build on `master`, after the merge. A deploy that starts before that build finishes cannot pull the image; redeploy then.
 
-**Before merging a bump,** snapshot `spool/apps/data/codex-lb` and `spool/apps/config/codex-lb` together. A new commit can upgrade the database, nothing backs it up first, and the older build refuses to start on the result. Rolling back means restoring both snapshots along with the old tag. ChatGPT refresh tokens are single-use, so accounts that refreshed after the snapshot may have to be signed in again.
+**Before merging a bump,** snapshot `spool/apps/data/codex-lb` and `spool/apps/config/codex-lb` together. A new commit can upgrade the database, and the older build refuses to start on the result. The stack copies the database before an upgrade, but the copy is on the same dataset and does not include the encryption key. If the copy or the key is lost, restore both snapshots along with the old tag.
+
+**The copy.** A new container that is about to upgrade the database first copies it to `store.pre-migrate-<UTC time>.db` in the same folder. The newest five are kept, so they can take up to five times the size of the database. If the copy fails, codex-lb does not start and the database stays as it was; if the disk was full, free some space and it carries on by itself. If the disk fills up during the upgrade itself, freeing space is not always enough. If codex-lb still does not start then, stop the stack, put back the copy from before the first attempt (commands below), and start the same tag again.
+
+**Going back.** Deploy the old tag. If its log says the database revision is `not known to this build`, or if the upgrade had failed, stop the stack and put back the copy made by the deploy you are undoing, as root in `/mnt/spool/apps/data/codex-lb`:
+
+```sh
+mkdir upgraded && mv store.db* upgraded/ &&
+  cp -a store.pre-migrate-<UTC time>.db store.db
+```
+
+Then start the stack again.
+- The right copy is not always the newest: after an upgrade that failed halfway, every later deploy copies the half-upgraded database. The fifth of those deletes the good copy, so rename it, for example to `good.db`, if you keep trying.
+- If `upgraded` is still there from an earlier time, `mkdir` stops the commands before they change anything. Rename it first.
+- Anything codex-lb stored after the copy, such as new API keys, stays behind in `upgraded`.
+- ChatGPT refresh tokens are single-use, so accounts that refreshed after the copy may have to be signed in again.
 
 **Upgrade from 1.24.0 to `766fdf99`,** tried on a gateway set up like this one, with fake accounts:
 - accounts, routing policies, API keys, traffic class and model allowlist are unchanged. The old password and TOTP now belong to a user named `admin`, marked break-glass;
 - everyone signs in once more. An Access identity becomes a new user with role Admin, without a TOTP prompt. A forged Access header from any other address still gets `401`;
-- with 1,000,000 logged requests (1.7 GB) it was ready after 11 s on a workstation. The health check allows about two minutes;
+- with 1,000,000 logged requests (1.7 GB) it was ready after 19 s on a workstation, including 3 s for the copy. The health check allows about two minutes;
 - not verified: the five-minute `model_not_found` window after a restart (§13) should shrink or disappear, because the fallback client version is now `0.180.0` instead of `0.144.0`.
 
 **The lock-down planned in §5.3 is now possible.** Sign in through Access and enrol an authenticator under Settings → Access → My sign-in, because both changes ask for its code. Then, in the Organisation group of Settings, set "Allowed to sign in with a password" to "The emergency account only" and "Someone arriving for the first time" to "Refuse the sign-in". On the trial gateway `admin` and the known identity still got in, and an unknown one got `401`.
