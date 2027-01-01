@@ -17,11 +17,12 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "the codex-lb stack runs our patched build, tagged <upstream version>-pr2692; track the upstream image so this tag moves in the same PR as the FROM line in stacks/codex-lb/Dockerfile",
+      "description": "the codex-lb image tag in stacks/codex-lb.yaml is main-<upstream commit>; .github/workflows/codex-lb-image.yml builds it from that commit. Follow upstream's main branch, so new commits there arrive as a PR that rebuilds the image",
       "managerFilePatterns": ["/^stacks/codex-lb\\.yaml$/"],
-      "matchStrings": ["image: ghcr\\.io/salekseev/codex-lb:(?<currentValue>[0-9][0-9.]*)-pr2692"],
-      "depNameTemplate": "ghcr.io/soju06/codex-lb",
-      "datasourceTemplate": "docker"
+      "matchStrings": ["image: ghcr\\.io/salekseev/codex-lb:(?<currentValue>main)-(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "Soju06/codex-lb",
+      "packageNameTemplate": "https://github.com/Soju06/codex-lb",
+      "datasourceTemplate": "git-refs"
     },
     {
       "customType": "regex",
@@ -113,7 +114,7 @@
       "enabled": false
     },
     {
-      "description": "our codex-lb image is the upstream release plus a patch (stacks/codex-lb/Dockerfile) and is rebuilt by CI; upstream bumps arrive through the FROM line there and the codex-lb custom manager above, not docker tag lookups",
+      "description": "our codex-lb image is built by CI from a commit on upstream's main branch; bumps come from the codex-lb custom manager above, not docker tag lookups (a tag exists only after the bump is merged)",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/salekseev/codex-lb"],
       "enabled": false
@@ -201,10 +202,13 @@
       ]
     },
     {
-      "description": "Keep codex-lb in its own PR so a patch-apply failure (expected once upstream merges PR #2692) does not block Minor updates; minor, patch, and digest bumps still inherit automerge once the CI build and verification pass",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/soju06/codex-lb"],
-      "groupName": null
+      "description": "codex-lb follows upstream's main branch (docs/superpowers/specs/2026-11-17-codex-lb-gateway-design.md §14), and a new commit can upgrade its database with no way back: each bump is one reviewed PR, never automerged",
+      "matchDatasources": ["git-refs"],
+      "matchPackageNames": ["https://github.com/Soju06/codex-lb"],
+      "automerge": false,
+      "prBodyNotes": [
+        "[Upstream changes](https://github.com/Soju06/codex-lb/compare/{{{currentDigest}}}...{{{newDigest}}}). Merging deploys them, and a database upgrade cannot be undone: first snapshot `spool/apps/data/codex-lb` and `spool/apps/config/codex-lb` together."
+      ]
     },
     {
       "description": "The hermes-gateway base image enforces uv exclude-newer = 3 days (/opt/hermes/pyproject.toml); hold PyPI bumps until releases clear that cooldown so CI builds do not fail",

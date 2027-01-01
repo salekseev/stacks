@@ -28,27 +28,28 @@
 services:
 
   codex-lb:
-    # Upstream 1.24.0 plus unreleased PR soju06/codex-lb#2692, built by
-    # .github/workflows/codex-lb-image.yml from stacks/codex-lb/Dockerfile.
-    # Without it, a chat-completions tool with `strict` omitted is forwarded to
-    # the Responses API as strict, and nod's `pay` tool fails the whole request
-    # with 400 invalid_json_schema. Only the chat-completions conversion
-    # changes; /v1/responses consumers (hindsight) are untouched.
-    # Return to ghcr.io/soju06/codex-lb once a release contains the fix: the
-    # Dockerfile's patch step fails the build when that happens.
-    image: ghcr.io/salekseev/codex-lb:1.24.0-pr2692
+    # Upstream's main branch at the commit in the tag, built by
+    # .github/workflows/codex-lb-image.yml; Renovate proposes newer commits.
+    # 1.24.0, the newest stable release, passes "model overloaded" errors on to
+    # the client; main can retry them on another account (design spec §14).
+    # A bump can upgrade the database, and the older build then refuses to
+    # start on it: snapshot both datasets above before merging one.
+    # Return to ghcr.io/soju06/codex-lb with a release that contains this commit.
+    image: ghcr.io/salekseev/codex-lb:main-766fdf99c194286b21e7f8bec0e850edd6d7e968
     container_name: codex-lb
     hostname: codex-lb
     user: "568:568"
-    # Copy of the image's /app/scripts/docker-entrypoint.sh, replacing
+    # Same two commands as the image's /app/scripts/docker-entrypoint.sh, which
+    # now runs them through distroless-entrypoint.py beside it, replacing
     # `--host 0.0.0.0` (hardcoded IPv4-only; ignores HOST) with `--host ""`.
     # An empty host makes uvicorn bind separate IPv4 and IPv6 listeners (unlike
     # `--host ::`, which refuses IPv4 here and would break cloudflared): IPv4
     # peers keep plain IPv4 addresses so CODEX_LB_FIREWALL_TRUSTED_PROXY_CIDRS
     # continues to match cloudflared on codex-lb-edge, while IPv6 Nebula overlay
-    # peers reach 2455 with their real overlay address. Re-check against
-    # upstream's /app/scripts/docker-entrypoint.sh on image bumps; drop this
-    # override if upstream makes the script honour HOST.
+    # peers reach 2455 with their real overlay address. CI starts each new image
+    # with this command, but cannot tell when upstream adds a step to those
+    # scripts: check them on image bumps. Drop this override if upstream makes
+    # them honour HOST.
     command:
       - sh
       - -c

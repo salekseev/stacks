@@ -1,19 +1,18 @@
-# Builds codex-lb with upstream PR #2692 applied (stacks/codex-lb/Dockerfile)
-# and publishes it as a ghcr.io package. Temporary: remove once a codex-lb
-# release contains the fix (soju06/codex-lb#2691).
+# Builds codex-lb from a commit on upstream's main branch (Soju06/codex-lb) and
+# publishes it as a ghcr.io package. Upstream publishes images only for
+# releases; why the stack runs main, and when to go back to a release:
+# docs/superpowers/specs/2026-11-17-codex-lb-gateway-design.md §14.
 #
-# Tag contract: <base version>-pr2692, where the base version is read from the
-# FROM line of the Dockerfile — derived, never hand-written. Renovate bumps
-# that FROM line and the matching tag in stacks/codex-lb.yaml in one pull
-# request (customManagers in renovate.json); the build fails if the two
-# disagree. PRs build for verification (no push); master pushes.
+# Tag contract: the image tag in stacks/codex-lb.yaml, main-<commit>, is the
+# only pin. This workflow reads it and builds that commit with upstream's own
+# Dockerfile. Renovate moves it to the newest commit on main (customManagers in
+# renovate.json). PRs build for verification (no push); master pushes.
 name: codex-lb image
 
 on:
   push:
     branches: [master]
     paths:
-      - stacks/codex-lb/**
       - stacks/codex-lb.yaml
       - .github/workflows/codex-lb-image.yml
   # Pull requests run this through .github/workflows/ci.yml, which decides
@@ -37,16 +36,15 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Image coordinates (tag = base version + patch)
+      - name: Image coordinates (commit = the one pinned in stacks/codex-lb.yaml)
         id: meta
         run: |
-          version=$(sed -nE 's#^FROM ghcr\.io/soju06/codex-lb:([0-9][^@ ]*).*#\1#p' stacks/codex-lb/Dockerfile)
-          test -n "$version"
-          if ! grep -qF "image: ghcr.io/salekseev/codex-lb:${version}-pr2692" stacks/codex-lb.yaml; then
-            echo "::error::stacks/codex-lb.yaml must run ghcr.io/salekseev/codex-lb:${version}-pr2692, the tag this build publishes"
+          commit=$(sed -nE 's#^ +image: ghcr\.io/salekseev/codex-lb:main-([0-9a-f]{40})$#\1#p' stacks/codex-lb.yaml)
+          if [ -z "$commit" ]; then
+            echo "::error::stacks/codex-lb.yaml must run ghcr.io/salekseev/codex-lb:main-<full commit hash>, the tag this build publishes"
             exit 1
           fi
-          echo "tag=${version}-pr2692" >> "$GITHUB_OUTPUT"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${{ github.repository_owner }}/codex-lb" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
@@ -59,27 +57,22 @@ jobs:
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: stacks/codex-lb
+          context: https://github.com/Soju06/codex-lb.git#${{ steps.meta.outputs.commit }}
           platforms: linux/amd64
           load: ${{ github.event_name == 'pull_request' }}
           push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          tags: ${{ steps.meta.outputs.image }}:main-${{ steps.meta.outputs.commit }}
           cache-from: type=gha,scope=codex-lb
           cache-to: type=gha,scope=codex-lb,mode=max
 
-      # The fix in one assertion: a chat tool with `strict` omitted must come
-      # out as strict=false, and an explicit strict=true must survive.
-      - name: Verify the patched conversion
+      # The stack replaces upstream's start command, so a commit that moves what
+      # it calls would build here and fail only on the server.
+      - name: Start it the way the stack does, on an empty database
         if: github.event_name == 'pull_request'
         run: |
-          docker run --rm --entrypoint python "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}" -c "
-          from app.core.openai.chat_requests import _normalize_chat_tools as n
-          p = {'type': 'object', 'properties': {}}
-          r = n([
-              {'type': 'function', 'function': {'name': 'omitted', 'parameters': p}},
-              {'type': 'function', 'function': {'name': 'explicit', 'parameters': p, 'strict': True}},
-          ])
-          got = [(t['name'], t.get('strict')) for t in r]
-          assert got == [('omitted', False), ('explicit', True)], got
-          print(got)
-          "
+          sudo install -d -o 568 -g 568 /mnt/spool/apps/{data/codex-lb,config/codex-lb/codex-lb}
+          docker network create shared-services
+          # The runner lacks the overlay address the stack publishes the port on.
+          echo 'services: {codex-lb: {ports: !reset []}}' |
+            docker compose -f stacks/codex-lb.yaml -f - up --wait --wait-timeout 120 codex-lb ||
+            { docker logs codex-lb; exit 1; }
